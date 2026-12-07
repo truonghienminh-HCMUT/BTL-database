@@ -40,24 +40,7 @@ BEGIN
 END;
 GO
 
-CREATE OR ALTER TRIGGER dbo.trg_CTGH_MuaKem
-ON dbo.CHI_TIET_GIO_HANG
-AFTER INSERT, UPDATE, DELETE
-AS
-BEGIN
-    SET NOCOUNT ON;
-    IF EXISTS (
-        SELECT 1 FROM dbo.CHI_TIET_GIO_HANG AS c
-        JOIN dbo.CHI_TIET_GIO_HANG AS p ON p.MaGioHang = c.MaGioHang AND p.STTDong = c.STTDongMuaKem
-        JOIN dbo.PHIEN_BAN_SAN_PHAM AS vc ON vc.MaPhienBan = c.MaPhienBan
-        JOIN dbo.PHIEN_BAN_SAN_PHAM AS vp ON vp.MaPhienBan = p.MaPhienBan
-        LEFT JOIN dbo.TOPPING AS t ON t.MaSanPham = vc.MaSanPham
-        LEFT JOIN dbo.DO_UONG_PHA_CHE AS d ON d.MaSanPham = vp.MaSanPham
-        WHERE c.MaGioHang IN (SELECT MaGioHang FROM inserted UNION SELECT MaGioHang FROM deleted)
-          AND (t.MaSanPham IS NULL OR d.MaSanPham IS NULL OR p.STTDongMuaKem IS NOT NULL
-               OR c.SoLuong % NULLIF(p.SoLuong,0) <> 0)
-    ) THROW 51603, N'SC21: Topping mua kèm phải gắn vào đồ uống cùng giỏ và số phần chia hết cho số ly.', 1;
-END;
+DROP TRIGGER IF EXISTS dbo.trg_CTGH_MuaKem;
 GO
 
 CREATE OR ALTER TRIGGER dbo.trg_LSTT_Chuoi

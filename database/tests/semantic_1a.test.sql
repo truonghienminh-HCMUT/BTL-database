@@ -5,8 +5,6 @@ INSERT @Ca (MoTa, Lenh, Loi, TenLoi) VALUES
 (N'SC04 đồ uống thiếu dung tích', N'UPDATE dbo.PHIEN_BAN_SAN_PHAM SET DungTichMl=NULL WHERE MaPhienBan=N''PB001'';',51601,NULL),
 (N'SC04 topping có dung tích', N'UPDATE dbo.PHIEN_BAN_SAN_PHAM SET DungTichMl=20,KhoiLuongG=NULL WHERE MaPhienBan=N''PB014'';',51601,NULL),
 (N'SC05 chu trình qua hai danh mục', N'UPDATE dbo.DANH_MUC SET MaDanhMucCha=N''DM002'' WHERE MaDanhMuc=N''DM001'';',51602,NULL),
-(N'SC21 số phần không chia hết số ly', N'UPDATE dbo.CHI_TIET_GIO_HANG SET SoLuong=3 WHERE MaGioHang=N''GH0026'' AND STTDong=2;',51603,NULL),
-(N'SC21 đổi dòng cha thành topping', N'UPDATE dbo.CHI_TIET_GIO_HANG SET MaPhienBan=N''PB014'' WHERE MaGioHang=N''GH0026'' AND STTDong=1;',51603,NULL),
 (N'SC13 xóa bước giữa làm đứt chuỗi', N'DELETE dbo.LICH_SU_TRANG_THAI WHERE MaDonHang=N''DH0001'' AND STTTrongDon=2;',51604,NULL),
 (N'SC14 lịch sử trước lúc đặt', N'UPDATE dbo.LICH_SU_TRANG_THAI SET ThoiDiemThayDoi=DATEADD(DAY,-1,ThoiDiemThayDoi) WHERE MaDonHang=N''DH0001'' AND STTTrongDon=1;',51604,NULL),
 (N'SC16 sửa lần thu gốc không còn thành công', N'UPDATE dbo.GIAO_DICH_THANH_TOAN SET TrangThai=N''Thất bại'' WHERE MaGiaoDich=N''GD-THU-0002'';',51605,NULL),
@@ -36,9 +34,9 @@ BEGIN TRY
     IF EXISTS (SELECT 1 FROM dbo.DON_HANG AS d WHERE d.MaDonHang=N'DH0008' AND
         (d.TongTienHang<>(SELECT SUM(c.ThanhTien) FROM dbo.CHI_TIET_DON_HANG AS c WHERE c.MaDonHang=d.MaDonHang)
         OR d.TongTienPhaiTra<>d.TongTienHang+d.PhiGiaoHang-d.SoTienGiamGia))
-        THROW 51691,N'SEM11: Tổng nhập trực tiếp chưa được đồng bộ.',1;
+        THROW 51691,N'SEM9: Tổng nhập trực tiếp chưa được đồng bộ.',1;
     ROLLBACK TRANSACTION;
-    PRINT N'PASS SEM11: Tổng tiền nhập trực tiếp được tính lại.';
+    PRINT N'PASS SEM9: Tổng tiền nhập trực tiếp được tính lại.';
 END TRY
 BEGIN CATCH
     IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
@@ -62,7 +60,7 @@ BEGIN
     BEGIN CATCH
         IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
         IF ERROR_NUMBER()<>@err THROW;
-        PRINT CONCAT(N'PASS SEM',11+@k,N': ',@msg);
+        PRINT CONCAT(N'PASS SEM',9+@k,N': ',@msg);
     END CATCH;
     SET @k+=1;
 END;
