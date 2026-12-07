@@ -1,0 +1,58 @@
+Log Messages trên SQL Server 2025, ngày 28/11/2026, do người thực thi cung cấp. Kết quả thuộc lần kiểm thử đã ghi nhận; chưa chạy lại gói bàn giao.
+
+PASS DDL00: 22 bảng, PK, FK/CHECK, khóa ghép lịch sử và trigger.
+PASS DDL1: Cột họ bắt buộc
+PASS DDL2: Trùng tên đăng nhập
+PASS DDL3: Một tài khoản cho một người dùng
+PASS DDL4: Trùng mã nhân sự
+PASS DDL5: SC02 hai giỏ hoạt động
+PASS DDL6: SC03 đơn sai chủ giỏ
+PASS DDL7: SC03 giỏ đã được dùng cho đơn khác
+PASS DDL8: SC04 có cả dung tích và khối lượng
+PASS DDL9: Tên phiên bản trùng trong một sản phẩm
+PASS DDL10: SC05 tự làm danh mục cha
+PASS DDL11: SC07 giá phiên bản bằng 0
+PASS DDL12: SC07 chi tiết có số lượng bằng 0
+PASS DDL13: SC07 tiền giảm vượt tổng hàng
+PASS DDL14: SC07 đơn có chi tiết nhưng tổng phải trả bằng 0
+PASS DDL15: SC08 mã có thời gian kết thúc bằng bắt đầu
+PASS DDL16: SC09 tỷ lệ giảm quá 100%
+PASS DDL17: SC12 hủy thiếu lý do
+PASS DDL18: SC13 bước đầu có trạng thái trước
+PASS DDL19: SC13 trùng STT trong một đơn
+PASS DDL20: SC13 một bản ghi lịch sử phải có đơn chủ
+PASS DDL21: SC14 hoàn tất giao dịch trước khởi tạo
+PASS DDL22: SC15 thu sai tổng tiền
+PASS DDL23: SC15 thử thu chờ sau khi đã thu thành công
+PASS DDL24: SC16 hoàn tham chiếu thu của đơn khác
+PASS DDL25: SC16 mở lần hoàn mới khi đã có lần chờ
+PASS DDL26: SC16 ứng COD không hoàn
+PASS DDL27: SC17 đơn đang giao thiếu đơn vị
+PASS DDL28: SC18 giao lần hai
+PASS DDL29: SC19 đánh giá không phải của chủ đơn
+PASS DDL30: SC19 trùng đánh giá một chi tiết
+PASS DDL31: SC19 số sao ngoài khoảng 1..5
+PASS DDL32: SC20 không xóa cứng phiên bản đã dùng
+PASS DDL33: SC21 trỏ topping sang STT của giỏ khác
+PASS DDL34: SC21 chi tiết đơn không tự gắn chính nó
+Warning: Null value is eliminated by an aggregate or other SET operation.
+PASS SEED01-13: dữ liệu mẫu, công thức tiền, lịch sử và ca nghiệp vụ.
+Warning: Null value is eliminated by an aggregate or other SET operation.
+PASS CT01-08: INSERT/UPDATE/DELETE nhiều dòng, chuyển đơn và giữ bản chụp.
+PASS DH01-05: sửa phí/giảm giá, CHECK khi xóa dòng cuối và rollback.
+PASS SEM1: SC04 đồ uống thiếu dung tích
+PASS SEM2: SC04 topping có dung tích
+PASS SEM3: SC05 chu trình qua hai danh mục
+PASS SEM4: SC21 số phần không chia hết số ly
+PASS SEM5: SC21 đổi dòng cha thành topping
+PASS SEM6: SC13 xóa bước giữa làm đứt chuỗi
+PASS SEM7: SC14 lịch sử trước lúc đặt
+PASS SEM8: SC16 sửa lần thu gốc không còn thành công
+PASS SEM9: SC19 đánh giá trước hoàn tất
+PASS SEM10: SC15 mã đối tác trùng
+PASS SEM11: Tổng tiền nhập trực tiếp được tính lại.
+PASS SEM12: SC08/09 mã hết hiệu lực hoặc sai phạm vi
+PASS SEM13: SC10 vượt số lượt
+PASS 1A: lược đồ, ràng buộc, dữ liệu mẫu, hai trigger tính tiền và kiểm tra SEM bổ sung.
+
+Completion time: 2026-11-28T21:55:24.9972699+07:00
