@@ -1,0 +1,16 @@
+export interface ApiErrorPayload {
+  code?: number | string;
+  message: string;
+}
+
+export class SqlApiError extends Error {
+  public readonly code?: number | string;
+  public readonly status?: number;
+
+  constructor(message: string, code?: number | string, status?: number) {
+    super(message);
+    this.name = 'SqlApiError';
+    this.code = code;
+    this.status = status;
+  }
+}
