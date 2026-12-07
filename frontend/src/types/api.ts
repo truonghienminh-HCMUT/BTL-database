@@ -1,6 +1,8 @@
 export interface ApiErrorPayload {
+  maLoi?: number | string;
+  thongBao?: string;
   code?: number | string;
-  message: string;
+  message?: string;
 }
 
 export class SqlApiError extends Error {
