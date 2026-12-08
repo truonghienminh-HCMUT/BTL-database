@@ -256,10 +256,12 @@ CREATE TABLE dbo.DON_HANG (
     MaVanDon NVARCHAR(40) NULL,
     TongTienHang DECIMAL(19,0) NOT NULL CONSTRAINT DF_DON_HANG_TongTienHang DEFAULT (0),
     TongTienPhaiTra DECIMAL(19,0) NOT NULL CONSTRAINT DF_DON_HANG_TongTienPhaiTra DEFAULT (0),
+    SoTienGiaoDichKyVong AS CONVERT(DECIMAL(19,0), CASE WHEN PhuongThucTT = N'COD'
+        THEN TongTienHang - SoTienGiamGia ELSE TongTienPhaiTra END) PERSISTED,
     CONSTRAINT PK_DON_HANG PRIMARY KEY CLUSTERED (MaDonHang),
     CONSTRAINT UQ_DON_HANG_MaGioHang UNIQUE (MaGioHang),
     CONSTRAINT UQ_DON_HANG_Don_Khach UNIQUE (MaDonHang, MaKhachHang),
-    CONSTRAINT UQ_DON_HANG_Don_ThanhToan UNIQUE (MaDonHang, PhuongThucTT, TongTienPhaiTra),
+    CONSTRAINT UQ_DON_HANG_Don_ThanhToan UNIQUE (MaDonHang, PhuongThucTT, SoTienGiaoDichKyVong),
     CONSTRAINT FK_DON_HANG_KHACH_HANG FOREIGN KEY (MaKhachHang)
         REFERENCES dbo.KHACH_HANG (MaNguoiDung),
     CONSTRAINT FK_DON_HANG_GIO_CHU FOREIGN KEY (MaGioHang, MaKhachHang)
@@ -354,9 +356,9 @@ CREATE TABLE dbo.GIAO_DICH_THANH_TOAN (
     MaQTV NVARCHAR(20) NULL,
     CONSTRAINT PK_GIAO_DICH_THANH_TOAN PRIMARY KEY (MaGiaoDich),
     CONSTRAINT UQ_GIAO_DICH_THANH_TOAN_Don_GiaoDich UNIQUE (MaDonHang, MaGiaoDich),
-    -- Cùng đơn, đúng phương thức và đúng tổng tiền. Tổng đã có giao dịch được bảo toàn.
+    -- COD ghi tiền món sau giảm. Trực tuyến ghi đủ tổng khách phải trả.
     CONSTRAINT FK_GIAO_DICH_THANH_TOAN_DON_HANG FOREIGN KEY (MaDonHang, PhuongThuc, SoTien)
-        REFERENCES dbo.DON_HANG (MaDonHang, PhuongThucTT, TongTienPhaiTra),
+        REFERENCES dbo.DON_HANG (MaDonHang, PhuongThucTT, SoTienGiaoDichKyVong),
     CONSTRAINT FK_GIAO_DICH_THANH_TOAN_Goc FOREIGN KEY (MaDonHang, MaGiaoDichGoc)
         REFERENCES dbo.GIAO_DICH_THANH_TOAN (MaDonHang, MaGiaoDich),
     CONSTRAINT FK_GIAO_DICH_THANH_TOAN_QTV FOREIGN KEY (MaQTV)

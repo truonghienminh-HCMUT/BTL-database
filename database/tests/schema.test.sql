@@ -122,6 +122,10 @@ VALUES
         547, N'CK_GIAO_DICH_THANH_TOAN_ThoiDiem'),
     (N'SC15 thu sai tổng tiền', N'UPDATE dbo.GIAO_DICH_THANH_TOAN SET SoTien = SoTien + 1 WHERE MaGiaoDich = N''GD-THU-0003'';',
         547, N'FK_GIAO_DICH_THANH_TOAN_DON_HANG'),
+    (N'SC15 COD ứng cả phí giao', N'UPDATE dbo.GIAO_DICH_THANH_TOAN SET SoTien = 87000 WHERE MaGiaoDich = N''GD-THU-0001'';',
+        547, N'FK_GIAO_DICH_THANH_TOAN_DON_HANG'),
+    (N'SC15 đổi phí giao sau khi COD đã ứng', N'UPDATE dbo.DON_HANG SET PhiGiaoHang = PhiGiaoHang + 1 WHERE MaDonHang = N''DH0001'';',
+        51609, NULL),
     (N'SC15 thử thu chờ sau khi đã thu thành công',
         N'INSERT dbo.GIAO_DICH_THANH_TOAN (MaGiaoDich, LoaiGiaoDich, PhuongThuc, SoTien, ThoiDiemKhoiTao, TrangThai, MaDonHang)
           SELECT N''GD-TEST-THU'', LoaiGiaoDich, PhuongThuc, SoTien, ThoiDiemHoanTat, N''Đang chờ'', MaDonHang

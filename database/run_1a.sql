@@ -298,10 +298,12 @@ CREATE TABLE dbo.DON_HANG (
     MaVanDon NVARCHAR(40) NULL,
     TongTienHang DECIMAL(19,0) NOT NULL CONSTRAINT DF_DON_HANG_TongTienHang DEFAULT (0),
     TongTienPhaiTra DECIMAL(19,0) NOT NULL CONSTRAINT DF_DON_HANG_TongTienPhaiTra DEFAULT (0),
+    SoTienGiaoDichKyVong AS CONVERT(DECIMAL(19,0), CASE WHEN PhuongThucTT = N'COD'
+        THEN TongTienHang - SoTienGiamGia ELSE TongTienPhaiTra END) PERSISTED,
     CONSTRAINT PK_DON_HANG PRIMARY KEY CLUSTERED (MaDonHang),
     CONSTRAINT UQ_DON_HANG_MaGioHang UNIQUE (MaGioHang),
     CONSTRAINT UQ_DON_HANG_Don_Khach UNIQUE (MaDonHang, MaKhachHang),
-    CONSTRAINT UQ_DON_HANG_Don_ThanhToan UNIQUE (MaDonHang, PhuongThucTT, TongTienPhaiTra),
+    CONSTRAINT UQ_DON_HANG_Don_ThanhToan UNIQUE (MaDonHang, PhuongThucTT, SoTienGiaoDichKyVong),
     CONSTRAINT FK_DON_HANG_KHACH_HANG FOREIGN KEY (MaKhachHang)
         REFERENCES dbo.KHACH_HANG (MaNguoiDung),
     CONSTRAINT FK_DON_HANG_GIO_CHU FOREIGN KEY (MaGioHang, MaKhachHang)
@@ -396,9 +398,9 @@ CREATE TABLE dbo.GIAO_DICH_THANH_TOAN (
     MaQTV NVARCHAR(20) NULL,
     CONSTRAINT PK_GIAO_DICH_THANH_TOAN PRIMARY KEY (MaGiaoDich),
     CONSTRAINT UQ_GIAO_DICH_THANH_TOAN_Don_GiaoDich UNIQUE (MaDonHang, MaGiaoDich),
-    -- Cùng đơn, đúng phương thức và đúng tổng tiền. Tổng đã có giao dịch được bảo toàn.
+    -- COD ghi tiền món sau giảm. Trực tuyến ghi đủ tổng khách phải trả.
     CONSTRAINT FK_GIAO_DICH_THANH_TOAN_DON_HANG FOREIGN KEY (MaDonHang, PhuongThuc, SoTien)
-        REFERENCES dbo.DON_HANG (MaDonHang, PhuongThucTT, TongTienPhaiTra),
+        REFERENCES dbo.DON_HANG (MaDonHang, PhuongThucTT, SoTienGiaoDichKyVong),
     CONSTRAINT FK_GIAO_DICH_THANH_TOAN_Goc FOREIGN KEY (MaDonHang, MaGiaoDichGoc)
         REFERENCES dbo.GIAO_DICH_THANH_TOAN (MaDonHang, MaGiaoDich),
     CONSTRAINT FK_GIAO_DICH_THANH_TOAN_QTV FOREIGN KEY (MaQTV)
@@ -527,6 +529,18 @@ BEGIN
     IF NOT (UPDATE(PhiGiaoHang) OR UPDATE(SoTienGiamGia)
         OR UPDATE(TongTienHang) OR UPDATE(TongTienPhaiTra))
         RETURN;
+
+    -- Khóa ngoại COD bảo vệ khoản ứng. Bảo vệ thêm phí giao và các khoản đã chốt.
+    IF EXISTS (
+        SELECT 1
+        FROM inserted AS i
+        JOIN deleted AS d ON d.MaDonHang = i.MaDonHang
+        JOIN dbo.GIAO_DICH_THANH_TOAN AS gd WITH (UPDLOCK, HOLDLOCK) ON gd.MaDonHang = i.MaDonHang
+        WHERE d.PhuongThucTT = N'COD'
+          AND (i.PhiGiaoHang <> d.PhiGiaoHang OR i.SoTienGiamGia <> d.SoTienGiamGia
+               OR i.TongTienHang <> d.TongTienHang OR i.TongTienPhaiTra <> d.TongTienPhaiTra)
+    )
+        THROW 51609, N'Không thể đổi các khoản tiền của đơn COD đã có giao dịch.', 1;
 
     -- Không tin giá trị tổng được nhập trực tiếp: luôn đối chiếu chi tiết thực tế.
     -- Trigger CTDH đã cập nhật đúng cả hai tổng; WHERE tránh ghi lặp nếu đã khớp.
@@ -872,11 +886,11 @@ BEGIN TRY
 
     INSERT dbo.DON_VI_GIAO_HANG (MaDonVi, TenDonVi, Email, TrangThai)
     VALUES
-        (N'DV001', N'Giao nhanh Trung tâm', N'trungtam@example.invalid', N'Hoạt động'),
-        (N'DV002', N'Giao hàng Bách Khoa', N'bachkhoa@example.invalid', N'Hoạt động'),
-        (N'DV003', N'City Bike', N'citybike@example.invalid', N'Hoạt động'),
-        (N'DV004', N'Trục giao Văn phòng', N'vanphong@example.invalid', N'Hoạt động'),
-        (N'DV005', N'Đội giao Quận Tây', N'quantay@example.invalid', N'Ngừng hoạt động');
+        (N'DV001', N'GrabFood', N'grabfood@example.invalid', N'Hoạt động'),
+        (N'DV002', N'beFood', N'befood@example.invalid', N'Hoạt động'),
+        (N'DV003', N'ShopeeFood', N'shopeefood@example.invalid', N'Hoạt động'),
+        (N'DV004', N'Green SM Food', N'greensmfood@example.invalid', N'Hoạt động'),
+        (N'DV005', N'Ahamove', N'ahamove@example.invalid', N'Ngừng hoạt động');
 
     INSERT dbo.SDT_DON_VI_GIAO_HANG (MaDonVi, SoDienThoai)
     VALUES
@@ -1099,7 +1113,7 @@ BEGIN TRY
         (MaGiaoDich, LoaiGiaoDich, PhuongThuc, SoTien, ThoiDiemKhoiTao, ThoiDiemHoanTat,
          TrangThai, MaThamChieuDoiTac, MaDonHang)
     SELECT CONCAT(N'GD-THU-', RIGHT(dh.MaDonHang, 4)), N'Thu tiền',
-           dh.PhuongThucTT, dh.TongTienPhaiTra,
+           dh.PhuongThucTT, dh.SoTienGiaoDichKyVong,
            DATEADD(MINUTE, CASE WHEN dh.PhuongThucTT = N'COD' THEN 12 WHEN dh.MaDonHang = N'DH0006' THEN 3 ELSE 1 END, dh.ThoiDiemDat),
            DATEADD(MINUTE, CASE WHEN dh.PhuongThucTT = N'COD' THEN 14 WHEN dh.MaDonHang = N'DH0006' THEN 4 ELSE 2 END, dh.ThoiDiemDat),
            N'Thành công',
@@ -1298,6 +1312,10 @@ VALUES
         547, N'CK_GIAO_DICH_THANH_TOAN_ThoiDiem'),
     (N'SC15 thu sai tổng tiền', N'UPDATE dbo.GIAO_DICH_THANH_TOAN SET SoTien = SoTien + 1 WHERE MaGiaoDich = N''GD-THU-0003'';',
         547, N'FK_GIAO_DICH_THANH_TOAN_DON_HANG'),
+    (N'SC15 COD ứng cả phí giao', N'UPDATE dbo.GIAO_DICH_THANH_TOAN SET SoTien = 87000 WHERE MaGiaoDich = N''GD-THU-0001'';',
+        547, N'FK_GIAO_DICH_THANH_TOAN_DON_HANG'),
+    (N'SC15 đổi phí giao sau khi COD đã ứng', N'UPDATE dbo.DON_HANG SET PhiGiaoHang = PhiGiaoHang + 1 WHERE MaDonHang = N''DH0001'';',
+        51609, NULL),
     (N'SC15 thử thu chờ sau khi đã thu thành công',
         N'INSERT dbo.GIAO_DICH_THANH_TOAN (MaGiaoDich, LoaiGiaoDich, PhuongThuc, SoTien, ThoiDiemKhoiTao, TrangThai, MaDonHang)
           SELECT N''GD-TEST-THU'', LoaiGiaoDich, PhuongThuc, SoTien, ThoiDiemHoanTat, N''Đang chờ'', MaDonHang
@@ -1631,10 +1649,11 @@ IF NOT EXISTS (SELECT 1 FROM dbo.CHI_TIET_DON_HANG WHERE MaPhienBan = N'PB002')
 IF EXISTS (
     SELECT 1
     FROM (VALUES
+        (N'DH0001', 72000, 0, 0),
         (N'DH0002', 155000, 155000, 0),
         (N'DH0003', 113000, 0, 0),
         (N'DH0004', 160000, 0, 1),
-        (N'DH0005', 88000, 0, 0)
+        (N'DH0005', 78000, 0, 0)
     ) AS mau(MaDonHang, TienThu, TienHoan, SoLanHoanCho)
     CROSS APPLY (
         SELECT

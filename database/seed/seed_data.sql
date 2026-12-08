@@ -145,11 +145,11 @@ BEGIN TRY
 
     INSERT dbo.DON_VI_GIAO_HANG (MaDonVi, TenDonVi, Email, TrangThai)
     VALUES
-        (N'DV001', N'Giao nhanh Trung tâm', N'trungtam@example.invalid', N'Hoạt động'),
-        (N'DV002', N'Giao hàng Bách Khoa', N'bachkhoa@example.invalid', N'Hoạt động'),
-        (N'DV003', N'City Bike', N'citybike@example.invalid', N'Hoạt động'),
-        (N'DV004', N'Trục giao Văn phòng', N'vanphong@example.invalid', N'Hoạt động'),
-        (N'DV005', N'Đội giao Quận Tây', N'quantay@example.invalid', N'Ngừng hoạt động');
+        (N'DV001', N'GrabFood', N'grabfood@example.invalid', N'Hoạt động'),
+        (N'DV002', N'beFood', N'befood@example.invalid', N'Hoạt động'),
+        (N'DV003', N'ShopeeFood', N'shopeefood@example.invalid', N'Hoạt động'),
+        (N'DV004', N'Green SM Food', N'greensmfood@example.invalid', N'Hoạt động'),
+        (N'DV005', N'Ahamove', N'ahamove@example.invalid', N'Ngừng hoạt động');
 
     INSERT dbo.SDT_DON_VI_GIAO_HANG (MaDonVi, SoDienThoai)
     VALUES
@@ -372,7 +372,7 @@ BEGIN TRY
         (MaGiaoDich, LoaiGiaoDich, PhuongThuc, SoTien, ThoiDiemKhoiTao, ThoiDiemHoanTat,
          TrangThai, MaThamChieuDoiTac, MaDonHang)
     SELECT CONCAT(N'GD-THU-', RIGHT(dh.MaDonHang, 4)), N'Thu tiền',
-           dh.PhuongThucTT, dh.TongTienPhaiTra,
+           dh.PhuongThucTT, dh.SoTienGiaoDichKyVong,
            DATEADD(MINUTE, CASE WHEN dh.PhuongThucTT = N'COD' THEN 12 WHEN dh.MaDonHang = N'DH0006' THEN 3 ELSE 1 END, dh.ThoiDiemDat),
            DATEADD(MINUTE, CASE WHEN dh.PhuongThucTT = N'COD' THEN 14 WHEN dh.MaDonHang = N'DH0006' THEN 4 ELSE 2 END, dh.ThoiDiemDat),
            N'Thành công',

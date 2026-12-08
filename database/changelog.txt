@@ -1,0 +1,49 @@
+CHANGELOG DB — BTL2 — 08/12/2026 — Triển khai quy tắc COD của đặc tả FE/BE v1.3
+
+Trạng thái bàn giao
+Đã cập nhật source SQL, seed, test và các bản dựng cho khoản ứng COD.
+Các bản dựng mới dùng được cho DB demo dựng lại từ đầu. DB hiện có cần một đợt migration riêng.
+Đã chạy bản dựng đầy đủ trên SQL Server local với DB BTL2_COD_QA_20261208061356.
+Toàn bộ test SQL tích hợp PASS. DH0001 cho tổng 87.000 và tiền ứng 72.000.
+
+1. Quy tắc tiền cần triển khai
+- TongTienPhaiTra vẫn bằng TongTienHang - SoTienGiamGia + PhiGiaoHang cho cả hai phương thức.
+- Giao dịch thu COD ghi tiền tài xế ứng quán bằng TongTienHang - SoTienGiamGia.
+- Thu trực tuyến bằng TongTienPhaiTra. Hoàn trực tuyến theo giao dịch thu gốc, gồm phí giao.
+- DH0001 mẫu có tiền hàng 80.000, giảm 8.000, phí giao 15.000. Khách vẫn trả 87.000.
+  Sau khi dựng lại seed, GD-THU-0001 ghi 72.000 tiền ứng COD thay cho 87.000.
+- COD giao thất bại giữ nguyên bản ghi tiền đã ứng và lý do hủy. Tài xế và đơn vị giao xử lý
+  khoản ứng ngoài hệ thống. Đơn hủy không đi vào doanh thu đơn hoàn tất.
+- Đơn demo mới giao tại TP. Hồ Chí Minh có phí cố định 15.000 do BE áp lúc báo giá và chốt đơn.
+  Phí lịch sử của các đơn seed được giữ theo từng đơn để bảo toàn các ca kiểm thử cũ.
+
+2. Vị trí cần sửa trong SQL
+- database/schema/create_tables.sql thêm cột suy diễn PERSISTED SoTienGiaoDichKyVong trên
+  DON_HANG. UQ_DON_HANG_Don_ThanhToan và FK_GIAO_DICH_THANH_TOAN_DON_HANG chuyển từ
+  TongTienPhaiTra sang cột này. FK vẫn giữ liên kết đúng đơn, phương thức và số tiền.
+- database/triggers/derived/trg_dh_tinhphaitra.sql bổ sung kiểm tra 51609 khi sửa khoản tiền
+  đã chốt của đơn COD có giao dịch. Công thức tổng khách trả và quy tắc hoàn trực tuyến giữ nguyên.
+- database/seed/seed_data.sql, tìm chú thích "Thu trực tuyến trước khi giao. COD ứng".
+  INSERT chung lấy SoTienGiaoDichKyVong. Các lần thu, thử lại và hoàn trực tuyến giữ số tiền cũ.
+- Cùng file seed, DON_VI_GIAO_HANG đổi tên DV001 GrabFood, DV002 beFood, DV003 ShopeeFood,
+  DV004 Green SM Food, DV005 Ahamove. Giữ mã, số điện thoại mẫu và các liên kết từ đơn.
+  DV005 vẫn là ca mẫu ngừng hoạt động của quán. Tất cả email dùng miền example.invalid.
+- Hạng mục BE còn lại trong seed, tìm INSERT dbo.TAI_KHOAN và giá trị DEMO-ONLY-. 3A chuẩn bị
+  bước seed dev thay bằng hash tương thích xác thực. Giữ 13 tài khoản, 9 khách, 5 QTV,
+  ND009 kiêm hai vai trò, ND013 bị khóa và quyền QTV ngừng hiệu lực. Mật khẩu thử cấp
+  qua cấu hình dev. Tránh sửa các bảng vai trò hoặc thêm người dùng trùng để demo.
+- database/tests/schema.test.sql kiểm tra DB từ chối ứng cả phí giao và đổi phí sau khi ứng.
+  database/tests/seed_data.test.sql kiểm tra tiền ứng DH0001 = 72.000 và DH0005 = 78.000.
+- Đã tạo lại run_1a.sql, run_all_standalone.sql và run_tich_hop_standalone.sql bằng script build.
+
+3. Điểm kiểm tra khi bàn giao
+- DH0001 trả 87.000 cho khách và ghi giao dịch COD 72.000. COD sai số tiền hoặc sai
+  phương thức phải bị DB chặn. Ca trực tuyến đúng tổng được chấp nhận và sai tổng bị chặn.
+- Chặn đổi tiền hoặc phí đã chốt sau khi có giao dịch. Giữ kiểm tra trùng giao dịch,
+  giao dịch hoàn gốc và lịch sử trạng thái. Đơn COD tiền món sau giảm bằng 0 bị BE từ
+  chối ở báo giá hoặc đặt đơn vì schema hiện yêu cầu số tiền giao dịch lớn hơn 0.
+- Giao COD thất bại giữ bản ghi ứng và không tăng doanh thu đơn hoàn tất.
+  Đơn trực tuyến đã hủy hoàn đúng lần thu gốc. Báo cáo bán chạy và xếp hạng khách giữ
+  định nghĩa hiện tại. Báo cáo mới tách tiền món, phí giao và các khoản thu/hoàn.
+- Dựng lại DB demo từ seed mới. Với DB đã có giao dịch thực tế, cần phương án migration
+  riêng để bảo toàn số tiền đã ghi nhận và phân biệt giao dịch trước/sau đổi quy tắc.

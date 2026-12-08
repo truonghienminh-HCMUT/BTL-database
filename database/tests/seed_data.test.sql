@@ -254,10 +254,11 @@ IF NOT EXISTS (SELECT 1 FROM dbo.CHI_TIET_DON_HANG WHERE MaPhienBan = N'PB002')
 IF EXISTS (
     SELECT 1
     FROM (VALUES
+        (N'DH0001', 72000, 0, 0),
         (N'DH0002', 155000, 155000, 0),
         (N'DH0003', 113000, 0, 0),
         (N'DH0004', 160000, 0, 1),
-        (N'DH0005', 88000, 0, 0)
+        (N'DH0005', 78000, 0, 0)
     ) AS mau(MaDonHang, TienThu, TienHoan, SoLanHoanCho)
     CROSS APPLY (
         SELECT

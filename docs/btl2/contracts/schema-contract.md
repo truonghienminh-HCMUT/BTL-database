@@ -11,7 +11,7 @@ Tất cả 22 bảng dùng schema `dbo` trên Microsoft SQL Server 2025 Standard
 - Thời điểm lưu `DATETIME2(0)` ở độ chính xác giây. Dữ liệu mẫu dùng giờ địa phương Việt Nam. Ngày sinh, ngày bắt đầu và ngày cấp quyền lưu `DATE`.
 - Lược đồ dùng collation mặc định của database mới. SP, hàm và ứng dụng dùng đúng chuỗi trạng thái Unicode ở bảng dưới.
 - Khóa ngoại dùng `NO ACTION`. Địa chỉ trên đơn là bản chụp của người nhận, tách khỏi bản ghi địa chỉ lưu. `DonGiaLucDat` là giá trên dòng đã đặt.
-- `ThanhTien`, `TongTienHang` và `TongTienPhaiTra` là cột đọc đối với ứng dụng. Khi dựng đơn mới, ghi đầu đơn với phí và `SoTienGiamGia = 0`, ghi chi tiết, sau đó ghi tiền giảm đã tính. Trigger cập nhật ba cột tiền; nếu ghi trực tiếp tổng tiền sai mà vượt qua CHECK/FK thì trigger đầu đơn tính lại từ chi tiết. Sau khi đã có giao dịch thu/hoàn, FK ghép bảo vệ phương thức và số tiền phải trả khỏi thay đổi lệch giao dịch.
+- `ThanhTien`, `TongTienHang` và `TongTienPhaiTra` là cột đọc đối với ứng dụng. Khi dựng đơn mới, ghi đầu đơn với phí và `SoTienGiamGia = 0`, ghi chi tiết, sau đó ghi tiền giảm đã tính. Trigger cập nhật ba cột tiền; nếu ghi trực tiếp tổng tiền sai mà vượt qua CHECK/FK thì trigger đầu đơn tính lại từ chi tiết. FK ghép kiểm tra số tiền theo `SoTienGiaoDichKyVong`. Trigger đầu đơn chặn sửa các khoản tiền của đơn COD đã có giao dịch.
 - `STTTrongDon` tăng từ 1 theo từng đơn. `LICH_SU_TRANG_THAI` dùng PK `(MaDonHang, STTTrongDon)`. `MaNguoiDung` được để `NULL` khi hệ thống tạo sự kiện.
 
 ## Giá trị trạng thái và loại
@@ -327,7 +327,7 @@ Kiểu, NULL, giá trị mặc định và khóa dưới đây lấy từ [creat
 
 **PK** `(MaDonHang)`.
 
-**UNIQUE** `(MaGioHang)`, `(MaDonHang, MaKhachHang)`, `(MaDonHang, PhuongThucTT, TongTienPhaiTra)`.
+**UNIQUE** `(MaGioHang)`, `(MaDonHang, MaKhachHang)`, `(MaDonHang, PhuongThucTT, SoTienGiaoDichKyVong)`.
 
 **FK**
 
@@ -359,6 +359,7 @@ Kiểu, NULL, giá trị mặc định và khóa dưới đây lấy từ [creat
 | `MaVanDon` | `NVARCHAR(40)` | Có | — |
 | `TongTienHang` | `DECIMAL(19,0)` | — | `0` |
 | `TongTienPhaiTra` | `DECIMAL(19,0)` | — | `0` |
+| `SoTienGiaoDichKyVong` | `DECIMAL(19,0)` | — | Cột suy diễn `PERSISTED`: COD dùng tiền hàng sau giảm, trực tuyến dùng tổng khách phải trả. |
 
 ### 19. CHI_TIET_DON_HANG
 
@@ -417,7 +418,7 @@ Kiểu, NULL, giá trị mặc định và khóa dưới đây lấy từ [creat
 
 **FK**
 
-- `(MaDonHang, PhuongThuc, SoTien)` → `dbo.DON_HANG(MaDonHang, PhuongThucTT, TongTienPhaiTra)`.
+- `(MaDonHang, PhuongThuc, SoTien)` → `dbo.DON_HANG(MaDonHang, PhuongThucTT, SoTienGiaoDichKyVong)`.
 - `(MaDonHang, MaGiaoDichGoc)` → `dbo.GIAO_DICH_THANH_TOAN(MaDonHang, MaGiaoDich)`.
 - `(MaQTV)` → `dbo.QUAN_TRI_VIEN(MaNguoiDung)`.
 
