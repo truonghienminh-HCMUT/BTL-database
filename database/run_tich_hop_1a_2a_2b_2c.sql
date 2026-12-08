@@ -11,6 +11,8 @@
 GO
 :r "$(ProjectRoot)\database\schema\session_options.sql"
 :r "$(ProjectRoot)\database\seed\seed_data.sql"
+:r "$(ProjectRoot)\database\functions\fn1\fn_xephangkhachhang.sql"
+GO
 :r "$(ProjectRoot)\database\procedures\crud\sp_themphienban.sql"
 GO
 :r "$(ProjectRoot)\database\procedures\crud\sp_suaphienban.sql"
@@ -25,8 +27,10 @@ GO
 PRINT N'PASS 2A: thêm, sửa, xóa phiên bản.';
 GO
 :r "$(ProjectRoot)\database\tests\run_2b_tests.sql"
+:r "$(ProjectRoot)\database\tests\fn_xephangkhachhang.test.sql"
+GO
 SELECT t.name AS BangDuLieu, SUM(p.rows) AS SoDong
 FROM sys.tables AS t JOIN sys.partitions AS p ON p.object_id = t.object_id AND p.index_id IN (0, 1)
 GROUP BY t.name ORDER BY t.name;
-PRINT N'PASS TÍCH HỢP 1A + 2A + 2B.';
+PRINT N'PASS TÍCH HỢP 1A + 2A + 2B + 2C.';
 GO

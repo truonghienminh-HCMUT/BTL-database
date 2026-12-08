@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+:root {
+  --bg-surface: #faf8f5;
+  --bg-card: #ffffff;
+  --bg-muted: #f1ede6;
+  --text-primary: #1a1614;
+  --text-secondary: #5c534d;
+  --border-subtle: #e4ddd5;
+  --accent-primary: #6f4e37;
+  --accent-primary-hover: #5a3e2b;
+  --accent-foreground: #ffffff;
+  --danger: #b91c1c;
+  --danger-foreground: #ffffff;
+}
+
+.dark {
+  --bg-surface: #0a0e15;
+  --bg-card: #0a1222;
+  --bg-muted: #131c2e;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --border-subtle: #1e293b;
+  --accent-primary: #d97706;
+  --accent-primary-hover: #b45309;
+  --accent-foreground: #0a0e15;
+  --danger: #ef4444;
+  --danger-foreground: #ffffff;
+}
+
+html,
+body {
+  overflow-x: clip;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
