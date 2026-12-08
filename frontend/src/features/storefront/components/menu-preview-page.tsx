@@ -1,251 +1,264 @@
-import { useQuery } from '@tanstack/react-query';
-import { Coffee, Search } from 'lucide-react';
-import * as React from 'react';
-import { Link } from 'react-router-dom';
+﻿import './menu-preview-page.css';
 
-import { Badge } from '../../../components/ui/badge';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowRight, ChevronDown, Coffee, List } from 'lucide-react';
+import * as React from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+
 import { Button } from '../../../components/ui/button';
 import { ErrorBanner } from '../../../components/ui/error-banner';
-import { Input } from '../../../components/ui/input';
 import { formatVnd } from '../../../lib/api-client';
 import { SqlApiError } from '../../../types/api';
-import type { LoaiSanPhamBanHang, Mon } from '../../../types/storefront.types';
+import type { DanhMucBanHang, LoaiSanPhamBanHang, Mon } from '../../../types/storefront.types';
 import { getPublicCategories, getPublicMenu } from '../api/storefront-api';
+import { ProductImage } from './product-image';
+import { StorefrontHero } from './storefront-hero';
 
-function ProductThumbnail({ mon }: { mon: Mon }) {
-  const [imgError, setImgError] = React.useState(false);
-  const src = mon.HinhAnh[0];
+const pageSize = 12;
 
-  if (!src || imgError) {
-    return (
-      <div className="flex h-40 w-full items-center justify-center rounded-md bg-[var(--bg-muted)]">
-        <Coffee className="h-10 w-10 text-[var(--accent-primary)]/60" />
-      </div>
-    );
+function getRootCategory(id: string, categories: Map<string, DanhMucBanHang>) {
+  let category = categories.get(id);
+  for (let depth = 0; category?.MaDanhMucCha && depth < categories.size; depth++) {
+    const parent = categories.get(category.MaDanhMucCha);
+    if (!parent) break;
+    category = parent;
   }
+  return category;
+}
+
+export function MenuPreviewPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const keyword = (searchParams.get('q') ?? '').trim().slice(0, 120);
 
   return (
-    <img
-      src={src}
-      alt={mon.TenSanPham}
-      onError={() => setImgError(true)}
-      className="h-40 w-full rounded-md object-cover"
+    <MenuPreviewContent
+      key={keyword}
+      keyword={keyword}
+      clearKeyword={() => {
+        if (!searchParams.has('q')) return;
+        const next = new URLSearchParams(searchParams);
+        next.delete('q');
+        setSearchParams(next, { replace: true });
+      }}
     />
   );
 }
 
-export function MenuPreviewPage() {
-  const [searchInput, setSearchInput] = React.useState('');
-  const [tuKhoa, setTuKhoa] = React.useState('');
+function MenuPreviewContent({ keyword, clearKeyword }: { keyword: string; clearKeyword: () => void }) {
   const [selectedCategory, setSelectedCategory] = React.useState('');
-  const [loaiSanPham, setLoaiSanPham] = React.useState<'' | LoaiSanPhamBanHang>(
-    '',
-  );
+  const [loaiSanPham, setLoaiSanPham] = React.useState<'' | LoaiSanPhamBanHang>('');
   const [trang, setTrang] = React.useState(1);
-  const kichThuoc = 12;
+  const [categoriesOpen, setCategoriesOpen] = React.useState(false);
+  const menuHeading = React.useRef<HTMLHeadingElement>(null);
+  const categoryPanelId = React.useId();
+  const location = useLocation();
 
   const categoriesQuery = useQuery({
     queryKey: ['public-categories'],
     queryFn: getPublicCategories,
   });
-
+  const previewMenuQuery = useQuery({
+    queryKey: ['public-menu', '', '', '', 1],
+    queryFn: () => getPublicMenu({ Trang: 1, KichThuoc: pageSize }),
+  });
   const menuQuery = useQuery({
-    queryKey: ['public-menu', tuKhoa, selectedCategory, loaiSanPham, trang],
+    queryKey: ['public-menu', keyword, selectedCategory, loaiSanPham, trang],
     queryFn: () =>
       getPublicMenu({
-        TuKhoa: tuKhoa || undefined,
+        TuKhoa: keyword || undefined,
         MaDanhMuc: selectedCategory || undefined,
         LoaiSanPham: loaiSanPham || undefined,
         Trang: trang,
-        KichThuoc: kichThuoc,
+        KichThuoc: pageSize,
       }),
   });
 
   const categories = categoriesQuery.data ?? [];
-  const categoryMap = React.useMemo(
-    () => new Map(categories.map((c) => [c.MaDanhMuc, c.TenDanhMuc])),
-    [categories],
-  );
-
-  const apiError = menuQuery.error instanceof SqlApiError ? menuQuery.error : null;
+  const categoryMap = new Map(categories.map((category) => [category.MaDanhMuc, category]));
+  const rootCategories = categories.filter((category) => category.MaDanhMucCha === null);
+  const categoryPreviews = new Map<string, Mon>();
+  for (const product of previewMenuQuery.data?.DanhSach ?? []) {
+    const root = getRootCategory(product.MaDanhMuc, categoryMap);
+    if (root && product.HinhAnh.length && !categoryPreviews.has(root.MaDanhMuc)) {
+      categoryPreviews.set(root.MaDanhMuc, product);
+    }
+  }
   const items = menuQuery.data?.DanhSach ?? [];
   const tongSo = menuQuery.data?.TongSo ?? 0;
-  const totalPages = Math.max(1, Math.ceil(tongSo / kichThuoc));
+  const totalPages = Math.max(1, Math.ceil(tongSo / pageSize));
+  const filterActive = Boolean(selectedCategory || keyword || loaiSanPham);
 
-  function handleSearchSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setTuKhoa(searchInput.trim());
+  React.useEffect(() => {
+    if (location.hash === '#thuc-don') {
+      menuHeading.current?.focus({ preventScroll: true });
+      menuHeading.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [location.hash, location.key]);
+
+  function chooseCategory(category: string) {
+    setSelectedCategory(category);
     setTrang(1);
   }
 
+  function clearFilters() {
+    clearKeyword();
+    setLoaiSanPham('');
+    chooseCategory('');
+  }
+
+  function openCategory(category: string) {
+    chooseCategory(category);
+    setCategoriesOpen(false);
+    requestAnimationFrame(() => {
+      menuHeading.current?.focus({ preventScroll: true });
+      menuHeading.current?.scrollIntoView({ block: 'start' });
+    });
+  }
+
   return (
-    <div className="space-y-8">
-      <section className="space-y-2 border-b border-[var(--border-subtle)] pb-6">
-        <h1 className="text-3xl font-semibold tracking-tight">
-          Thực đơn cà phê
-        </h1>
-        <p className="text-sm text-[var(--text-secondary)]">
-          Chọn đồ uống và topping yêu thích. Giao hàng nội thành TP. Hồ Chí Minh với phí cố định 15.000 đ.
-        </p>
-      </section>
-
-      <section className="space-y-4">
-        <form
-          onSubmit={handleSearchSubmit}
-          className="flex flex-col gap-3 sm:flex-row"
+    <div className="coffee-menu">
+      <nav className="coffee-category-sidebar" aria-label="Danh mục sản phẩm">
+        <div className="coffee-category-heading">
+          <List size={19} aria-hidden="true" /> Danh mục sản phẩm
+        </div>
+        <button
+          type="button"
+          className="coffee-category-toggle"
+          aria-controls={categoryPanelId}
+          aria-expanded={categoriesOpen}
+          onClick={() => setCategoriesOpen((open) => !open)}
         >
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]" />
-            <Input
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Tìm theo tên món hoặc tên phiên bản..."
-              className="pl-9"
-            />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {(['', 'Đồ uống', 'Topping'] as const).map((type) => (
-              <Button
-                key={type || 'all'}
-                type="button"
-                variant={loaiSanPham === type ? 'default' : 'outline'}
-                size="sm"
-                onClick={() => {
-                  setLoaiSanPham(type);
-                  setTrang(1);
-                }}
-              >
-                {type || 'Tất cả loại'}
-              </Button>
-            ))}
-            <Button type="submit" size="sm">
-              Tìm kiếm
-            </Button>
-          </div>
-        </form>
+          <List size={19} aria-hidden="true" />
+          <span>Danh mục sản phẩm</span>
+          <ChevronDown size={18} aria-hidden="true" className="coffee-category-chevron" />
+        </button>
+        <div id={categoryPanelId} className="coffee-category-panel" data-open={categoriesOpen}>
+          <ul className="coffee-category-list">
+            <li>
+              <button type="button" aria-pressed={!selectedCategory} onClick={() => openCategory('')}>
+                <span className="coffee-category-thumbnail"><List size={15} aria-hidden="true" /></span>
+                Tất cả món
+              </button>
+            </li>
+            {rootCategories.map((category) => {
+              const preview = categoryPreviews.get(category.MaDanhMuc);
+              return (
+                <li key={category.MaDanhMuc}>
+                  <button
+                    type="button"
+                    aria-pressed={selectedCategory === category.MaDanhMuc}
+                    onClick={() => openCategory(category.MaDanhMuc)}
+                  >
+                    {preview ? (
+                      <ProductImage mon={preview} className="coffee-category-thumbnail" alt="" />
+                    ) : (
+                      <span className="coffee-category-thumbnail"><Coffee size={15} aria-hidden="true" /></span>
+                    )}
+                    {category.TenDanhMuc}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {categoriesQuery.isPending && <p className="coffee-category-status" role="status">Đang tải danh mục...</p>}
+          <ErrorBanner
+            message={categoriesQuery.error?.message}
+            code={categoriesQuery.error instanceof SqlApiError ? categoriesQuery.error.code : undefined}
+          />
+        </div>
+      </nav>
 
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant={selectedCategory === '' ? 'default' : 'outline'}
-            onClick={() => {
-              setSelectedCategory('');
-              setTrang(1);
-            }}
-          >
-            Tất cả danh mục
-          </Button>
-          {categories.map((cat) => (
-            <Button
-              key={cat.MaDanhMuc}
-              type="button"
-              size="sm"
-              variant={selectedCategory === cat.MaDanhMuc ? 'default' : 'outline'}
-              onClick={() => {
-                setSelectedCategory(cat.MaDanhMuc);
+      <StorefrontHero />
+
+      <section id="thuc-don" className="coffee-catalog" aria-labelledby="coffee-menu-title">
+        <div className="coffee-catalog-heading">
+          <div>
+            <h2 id="coffee-menu-title" tabIndex={-1} ref={menuHeading}>
+              {categoryMap.get(selectedCategory)?.TenDanhMuc ?? 'Thực đơn'}
+            </h2>
+            <p aria-live="polite" className="coffee-result-count">
+              {menuQuery.isSuccess && (keyword ? `${tongSo} kết quả cho “${keyword}”` : `${tongSo} món`)}
+            </p>
+          </div>
+          <div className="coffee-filters">
+            {filterActive && <Button type="button" variant="ghost" onClick={clearFilters}>Xóa bộ lọc</Button>}
+            <select
+              className="coffee-type-select"
+              aria-label="Loại sản phẩm"
+              value={loaiSanPham}
+              onChange={(event) => {
+                setLoaiSanPham(event.target.value as '' | LoaiSanPhamBanHang);
                 setTrang(1);
               }}
             >
-              {cat.TenDanhMuc}
-            </Button>
-          ))}
+              <option value="">Tất cả loại</option>
+              <option value="Đồ uống">Đồ uống</option>
+              <option value="Topping">Topping</option>
+            </select>
+          </div>
         </div>
-      </section>
 
-      <ErrorBanner
-        message={apiError?.message ?? menuQuery.error?.message}
-        code={apiError?.code}
-      />
+        <ErrorBanner
+          message={menuQuery.error?.message}
+          code={menuQuery.error instanceof SqlApiError ? menuQuery.error.code : undefined}
+        />
 
-      {menuQuery.isLoading ? (
-        <p className="py-12 text-center text-sm text-[var(--text-secondary)]">
-          Đang tải thực đơn từ máy chủ...
-        </p>
-      ) : items.length === 0 ? (
-        <p className="py-12 text-center text-sm text-[var(--text-secondary)]">
-          Không có sản phẩm nào khớp bộ lọc.
-        </p>
-      ) : (
-        <>
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {menuQuery.isPending ? (
+          <p className="coffee-empty" role="status">Đang tải thực đơn...</p>
+        ) : menuQuery.isSuccess && items.length === 0 ? (
+          <div className="coffee-empty">
+            <p>{filterActive ? 'Không tìm thấy món phù hợp.' : 'Hiện chưa có món nào trong thực đơn.'}</p>
+          </div>
+        ) : (
+          <div className="coffee-product-grid">
             {items.map((mon) => {
               const availableVariants = mon.PhienBan.filter(
-                (v) => v.TrangThaiKhaDung === 'Đang bán',
+                (variant) => variant.TrangThaiKhaDung === 'Đang bán',
               );
-              const pricePool =
-                availableVariants.length > 0 ? availableVariants : mon.PhienBan;
-              const minPrice =
-                pricePool.length > 0
-                  ? Math.min(...pricePool.map((v) => v.GiaBanHienTai))
-                  : null;
+              const minPrice = availableVariants.length > 0
+                ? Math.min(...availableVariants.map((variant) => variant.GiaBanHienTai))
+                : null;
+              const href = `/products/${encodeURIComponent(mon.MaSanPham)}`;
 
               return (
-                <article
-                  key={mon.MaSanPham}
-                  className="flex flex-col justify-between gap-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4"
-                >
-                  <div className="space-y-3">
-                    <ProductThumbnail mon={mon} />
-                    <div className="flex items-start justify-between gap-2">
-                      <h2 className="min-w-0 font-semibold leading-snug">
-                        {mon.TenSanPham}
-                      </h2>
-                      <Badge variant="secondary">
-                        {categoryMap.get(mon.MaDanhMuc) ?? mon.MaDanhMuc}
-                      </Badge>
+                <article key={mon.MaSanPham} className="coffee-product-card">
+                  <Link to={href} className="coffee-product-link" aria-label={`Xem ${mon.TenSanPham}`}>
+                    <ProductImage mon={mon} className="coffee-product-image" />
+                    <div className="coffee-product-copy">
+                      <p className="coffee-product-category">{getRootCategory(mon.MaDanhMuc, categoryMap)?.TenDanhMuc ?? mon.LoaiSanPham}</p>
+                      <h3>{mon.TenSanPham}</h3>
+                      {mon.MoTa && <p className="coffee-product-description">{mon.MoTa}</p>}
+                      <div className="coffee-product-action">
+                        <span>
+                          {minPrice === null
+                            ? 'Chưa có phiên bản đang bán'
+                            : `${availableVariants.length > 1 ? 'Từ ' : ''}${formatVnd(minPrice)}`}
+                        </span>
+                        <span className="coffee-product-arrow" aria-hidden="true">
+                          <span>{minPrice === null ? 'Xem món' : 'Chọn món'}</span>
+                          <ArrowRight size={16} />
+                        </span>
+                      </div>
                     </div>
-                    {mon.MoTa && (
-                      <p className="line-clamp-2 text-sm text-[var(--text-secondary)]">
-                        {mon.MoTa}
-                      </p>
-                    )}
-                    <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-                      <span>{mon.LoaiSanPham}</span>
-                      <span>({mon.PhienBan.length} phiên bản)</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-3">
-                    <div className="text-base font-semibold tabular-nums text-[var(--accent-primary)]">
-                      {minPrice !== null ? `Từ ${formatVnd(minPrice)}` : 'Liên hệ'}
-                    </div>
-                    <Button asChild size="sm">
-                      <Link to={`/products/${encodeURIComponent(mon.MaSanPham)}`}>
-                        Chọn món
-                      </Link>
-                    </Button>
-                  </div>
+                  </Link>
                 </article>
               );
             })}
           </div>
+        )}
 
-          {totalPages > 1 && (
-            <div className="flex items-center justify-center gap-3 pt-4">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={trang <= 1}
-                onClick={() => setTrang((p) => Math.max(1, p - 1))}
-              >
-                Trang trước
-              </Button>
-              <span className="text-sm text-[var(--text-secondary)]">
-                Trang {trang} / {totalPages}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={trang >= totalPages}
-                onClick={() => setTrang((p) => Math.min(totalPages, p + 1))}
-              >
-                Trang sau
-              </Button>
-            </div>
-          )}
-        </>
-      )}
+        {totalPages > 1 && (
+          <nav className="coffee-pagination" aria-label="Phân trang thực đơn">
+            <Button variant="outline" disabled={trang <= 1} onClick={() => setTrang(trang - 1)}>
+              Trang trước
+            </Button>
+            <span>Trang {trang} / {totalPages}</span>
+            <Button variant="outline" disabled={trang >= totalPages} onClick={() => setTrang(trang + 1)}>
+              Trang sau
+            </Button>
+          </nav>
+        )}
+      </section>
     </div>
   );
 }

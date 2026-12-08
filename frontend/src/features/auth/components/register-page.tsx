@@ -7,6 +7,7 @@ import { ErrorBanner } from '../../../components/ui/error-banner';
 import { Input } from '../../../components/ui/input';
 import { SqlApiError } from '../../../types/api';
 import { registerApi } from '../api/auth-api';
+import { StorefrontAuthLayout } from './storefront-auth-layout';
 
 export function RegisterPage() {
   const navigate = useNavigate();
@@ -62,15 +63,8 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-md flex-col gap-6 py-8">
-      <div className="space-y-2 text-center">
-        <h1 className="text-2xl font-semibold tracking-tight">Đăng ký tài khoản</h1>
-        <p className="text-sm text-[var(--text-secondary)]">
-          Tạo tài khoản khách hàng để đặt đồ uống và theo dõi đơn hàng.
-        </p>
-      </div>
-
-      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6">
+    <StorefrontAuthLayout title="Tạo tài khoản" description="Lưu địa chỉ nhận hàng và theo dõi đơn đặt món.">
+      <div>
         <form onSubmit={handleSubmit} className="space-y-4">
           <ErrorBanner message={error?.message} code={error?.code} />
 
@@ -80,6 +74,7 @@ export function RegisterPage() {
             </label>
             <Input
               id="reg-username"
+              autoComplete="username"
               value={tenDangNhap}
               onChange={(e) => setTenDangNhap(e.target.value)}
               required
@@ -93,6 +88,7 @@ export function RegisterPage() {
             <Input
               id="reg-password"
               type="password"
+              autoComplete="new-password"
               value={matKhau}
               onChange={(e) => setMatKhau(e.target.value)}
               minLength={8}
@@ -107,6 +103,7 @@ export function RegisterPage() {
               </label>
               <Input
                 id="reg-ho"
+              autoComplete="family-name"
                 value={ho}
                 onChange={(e) => setHo(e.target.value)}
                 required
@@ -119,6 +116,7 @@ export function RegisterPage() {
               </label>
               <Input
                 id="reg-ten"
+              autoComplete="given-name"
                 value={tenGoi}
                 onChange={(e) => setTenGoi(e.target.value)}
                 required
@@ -132,6 +130,8 @@ export function RegisterPage() {
             </label>
             <Input
               id="reg-phone"
+              type="tel"
+              autoComplete="tel"
               value={soDienThoai}
               onChange={(e) => setSoDienThoai(e.target.value)}
               required
@@ -145,12 +145,13 @@ export function RegisterPage() {
             <Input
               id="reg-email"
               type="email"
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
           </div>
 
-          <Button type="submit" className="w-full" disabled={isSubmitting}>
+          <Button type="submit" size="lg" className="w-full rounded-full" disabled={isSubmitting}>
             <UserPlus className="h-4 w-4" />
             {isSubmitting ? 'Đang đăng ký...' : 'Đăng ký'}
           </Button>
@@ -163,6 +164,6 @@ export function RegisterPage() {
           </Link>
         </p>
       </div>
-    </div>
+    </StorefrontAuthLayout>
   );
 }

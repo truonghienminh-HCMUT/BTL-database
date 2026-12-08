@@ -3,6 +3,7 @@ import { ArrowLeft, CreditCard, RefreshCw, Star, XCircle } from 'lucide-react';
 import * as React from 'react';
 import { Link, useParams } from 'react-router-dom';
 
+import { StorefrontPageHeader } from '../../../components/layout/storefront-page-header';
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button';
 import { ErrorBanner } from '../../../components/ui/error-banner';
@@ -138,42 +139,28 @@ export function MyOrderDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button asChild variant="outline" size="sm">
-          <Link to="/orders">
-            <ArrowLeft className="h-4 w-4" />
-            Đơn hàng của tôi
-          </Link>
-        </Button>
-        <Button variant="outline" size="sm" onClick={refetchAll}>
-          <RefreshCw className="h-4 w-4" />
-          Tải lại
-        </Button>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Đơn hàng <span className="font-mono">{order.MaDonHang}</span>
-          </h1>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Đặt lúc {formatDateTime(order.ThoiDiemDat)} — Phương thức:{' '}
-            <strong>{order.PhuongThucTT}</strong>
-          </p>
-        </div>
-        <Badge
-          variant={
-            order.TrangThaiHienTai === 'Đã hủy'
-              ? 'destructive'
-              : order.TrangThaiHienTai === 'Hoàn tất'
-                ? 'default'
-                : 'secondary'
-          }
-          className="px-3 py-1 text-sm"
-        >
-          {order.TrangThaiHienTai}
-        </Badge>
-      </div>
+      <StorefrontPageHeader
+        title="Chi tiết đơn hàng"
+        back={{ to: '/orders', label: 'Đơn hàng của tôi' }}
+        description={<>
+          <strong>Mã đơn {order.MaDonHang}</strong><br />
+          Đặt lúc {formatDateTime(order.ThoiDiemDat)} — Phương thức: {order.PhuongThucTT}
+        </>}
+        action={(
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge
+              variant={order.TrangThaiHienTai === 'Đã hủy' ? 'destructive' : order.TrangThaiHienTai === 'Hoàn tất' ? 'default' : 'secondary'}
+              className="px-3 py-1 text-sm"
+            >
+              {order.TrangThaiHienTai}
+            </Badge>
+            <Button variant="outline" size="sm" onClick={refetchAll}>
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              Tải lại
+            </Button>
+          </div>
+        )}
+      />
 
       <ErrorBanner
         message={
@@ -241,7 +228,7 @@ export function MyOrderDetailPage() {
       )}
 
       {order.PhuongThucTT === 'Trực tuyến' && payment && (
-        <section className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 text-sm">
+        <section className="storefront-panel space-y-2 text-sm">
           <h2 className="font-semibold">Trạng thái thanh toán trực tuyến (mô phỏng)</h2>
           <p>
             Thu tiền:{' '}
@@ -265,9 +252,9 @@ export function MyOrderDetailPage() {
         </section>
       )}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
-          <section className="space-y-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
+      <div className="storefront-order-grid">
+        <div className="min-w-0 space-y-5">
+          <section className="storefront-panel space-y-3">
             <h2 className="text-base font-semibold">Chi tiết sản phẩm</h2>
             <div className="divide-y divide-[var(--border-subtle)]">
               {order.ChiTiet.map((line) => (
@@ -307,6 +294,8 @@ export function MyOrderDetailPage() {
                                 key={star}
                                 type="button"
                                 onClick={() => setSoSao(star)}
+                                aria-label={`${star} sao`}
+                                aria-pressed={star === soSao}
                                 className="text-[var(--accent-primary)]"
                               >
                                 <Star
@@ -365,13 +354,13 @@ export function MyOrderDetailPage() {
             </div>
           </section>
 
-          <section className="space-y-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
-            <h2 className="text-base font-semibold">Lịch sử trạng thái</h2>
-            <ol className="space-y-2 text-sm">
+          <section className="storefront-panel space-y-3">
+            <h2>Tiến độ đơn hàng</h2>
+            <ol className="storefront-order-history text-sm">
               {order.LichSu.map((step) => (
                 <li
                   key={step.STTTrongDon}
-                  className="flex flex-wrap items-baseline justify-between gap-2 border-l-2 border-[var(--accent-primary)] pl-3"
+                  className="flex flex-wrap items-baseline justify-between gap-2"
                 >
                   <div>
                     <span className="font-medium">{step.TrangThaiSau}</span>
@@ -391,7 +380,7 @@ export function MyOrderDetailPage() {
         </div>
 
         <aside className="space-y-4">
-          <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 text-sm">
+          <div className="storefront-panel space-y-2 text-sm">
             <h2 className="text-base font-semibold">Thông tin nhận hàng</h2>
             <p className="font-medium">{order.TenNguoiNhan}</p>
             <p className="text-[var(--text-secondary)]">{order.SDTNguoiNhan}</p>
@@ -411,8 +400,8 @@ export function MyOrderDetailPage() {
             )}
           </div>
 
-          <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 text-sm">
-            <h2 className="text-base font-semibold">Tổng kết tiền</h2>
+          <div className="storefront-panel space-y-2 bg-[var(--bg-muted)] text-sm">
+            <h2>Chi tiết thanh toán</h2>
             <div className="flex justify-between">
               <span className="text-[var(--text-secondary)]">Tiền hàng</span>
               <span className="tabular-nums">{formatVnd(order.TongTienHang)}</span>

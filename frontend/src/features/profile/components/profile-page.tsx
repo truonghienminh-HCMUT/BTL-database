@@ -2,6 +2,8 @@ import { useMutation } from '@tanstack/react-query';
 import { Save } from 'lucide-react';
 import * as React from 'react';
 
+import { StorefrontAccountNav } from '../../../components/layout/storefront-account-nav';
+import { StorefrontPageHeader } from '../../../components/layout/storefront-page-header';
 import { Button } from '../../../components/ui/button';
 import { ErrorBanner } from '../../../components/ui/error-banner';
 import { Input } from '../../../components/ui/input';
@@ -50,17 +52,13 @@ export function ProfilePage() {
   const apiError = mutation.error instanceof SqlApiError ? mutation.error : null;
 
   return (
-    <div className="mx-auto max-w-lg space-y-6">
-      <div className="border-b border-[var(--border-subtle)] pb-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Hồ sơ cá nhân</h1>
-        <p className="text-sm text-[var(--text-secondary)]">
-          Mã người dùng: <span className="font-mono">{user?.MaNguoiDung}</span>
-        </p>
-      </div>
+    <div className="space-y-6">
+      <StorefrontPageHeader title="Hồ sơ cá nhân" description="Cập nhật tên và thông tin liên hệ của bạn." />
+      <StorefrontAccountNav />
 
       <form
         onSubmit={handleSubmit}
-        className="space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6"
+        className="storefront-panel max-w-2xl space-y-4"
       >
         <ErrorBanner
           message={apiError?.message ?? mutation.error?.message}
@@ -68,7 +66,7 @@ export function ProfilePage() {
         />
 
         {savedNotice && (
-          <div className="rounded-md border border-[var(--accent-primary)]/40 bg-[var(--bg-muted)] px-3.5 py-2.5 text-sm">
+          <div role="status" className="rounded-md border border-[var(--accent-primary)]/40 bg-[var(--bg-muted)] px-3.5 py-2.5 text-sm">
             {savedNotice}
           </div>
         )}
@@ -104,6 +102,8 @@ export function ProfilePage() {
           </label>
           <Input
             id="profile-phone"
+            type="tel"
+            autoComplete="tel"
             value={soDienThoai}
             onChange={(e) => setSoDienThoai(e.target.value)}
             required
@@ -122,7 +122,7 @@ export function ProfilePage() {
           />
         </div>
 
-        <Button type="submit" disabled={mutation.isPending}>
+        <Button type="submit" className="rounded-full" disabled={mutation.isPending}>
           <Save className="h-4 w-4" />
           {mutation.isPending ? 'Đang lưu...' : 'Lưu thay đổi'}
         </Button>

@@ -1,19 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
+import { ArrowRight, ReceiptText } from 'lucide-react';
 import * as React from 'react';
 import { Link } from 'react-router-dom';
 
+import { StorefrontAccountNav } from '../../../components/layout/storefront-account-nav';
+import { StorefrontPageHeader } from '../../../components/layout/storefront-page-header';
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button';
 import { ErrorBanner } from '../../../components/ui/error-banner';
 import { Input } from '../../../components/ui/input';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '../../../components/ui/table';
 import { formatDateTime, formatVnd } from '../../../lib/api-client';
 import { SqlApiError } from '../../../types/api';
 import type { TrangThaiDon } from '../../../types/cart-order.types';
@@ -58,17 +53,14 @@ export function MyOrdersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="border-b border-[var(--border-subtle)] pb-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Đơn hàng của tôi</h1>
-        <p className="text-sm text-[var(--text-secondary)]">
-          Theo dõi trạng thái giao hàng, thanh toán và đánh giá sản phẩm sau khi hoàn tất.
-        </p>
-      </div>
+      <StorefrontPageHeader title="Đơn hàng của tôi" description="Theo dõi quá trình giao hàng và xem lại các đơn đã đặt." />
+      <StorefrontAccountNav />
 
-      <div className="grid grid-cols-1 gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:grid-cols-4">
+      <div className="storefront-panel grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-1">
-          <label className="text-xs text-[var(--text-secondary)]">Trạng thái</label>
+          <label htmlFor="my-orders-status" className="text-xs text-[var(--text-secondary)]">Trạng thái</label>
           <select
+            id="my-orders-status"
             value={status}
             onChange={(e) => {
               setStatus(e.target.value as '' | TrangThaiDon);
@@ -85,8 +77,9 @@ export function MyOrdersPage() {
         </div>
 
         <div className="space-y-1">
-          <label className="text-xs text-[var(--text-secondary)]">Từ ngày</label>
+          <label htmlFor="my-orders-from" className="text-xs text-[var(--text-secondary)]">Từ ngày</label>
           <Input
+            id="my-orders-from"
             type="date"
             value={tuNgay}
             onChange={(e) => {
@@ -97,8 +90,9 @@ export function MyOrdersPage() {
         </div>
 
         <div className="space-y-1">
-          <label className="text-xs text-[var(--text-secondary)]">Đến ngày</label>
+          <label htmlFor="my-orders-to" className="text-xs text-[var(--text-secondary)]">Đến ngày</label>
           <Input
+            id="my-orders-to"
             type="date"
             value={denNgay}
             onChange={(e) => {
@@ -134,62 +128,44 @@ export function MyOrdersPage() {
         <p className="py-10 text-center text-sm text-[var(--text-secondary)]">
           Đang tải danh sách đơn hàng...
         </p>
-      ) : list.length === 0 ? (
-        <p className="py-10 text-center text-sm text-[var(--text-secondary)]">
-          Chưa có đơn hàng nào khớp bộ lọc.
-        </p>
+      ) : ordersQuery.isError ? null : list.length === 0 ? (
+        <div className="storefront-panel flex flex-col items-center gap-3 py-12 text-center">
+          <ReceiptText size={28} aria-hidden="true" className="text-[var(--accent-primary)]" />
+          <p className="text-sm text-[var(--text-secondary)]">
+            {status || tuNgay || denNgay ? 'Chưa có đơn hàng nào khớp bộ lọc.' : 'Bạn chưa có đơn hàng nào.'}
+          </p>
+          {!status && !tuNgay && !denNgay && <Button asChild><Link to="/">Xem thực đơn</Link></Button>}
+        </div>
       ) : (
         <div className="space-y-4">
-          <div className="overflow-x-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)]">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Mã đơn</TableHead>
-                  <TableHead>Thời điểm đặt</TableHead>
-                  <TableHead>Phương thức</TableHead>
-                  <TableHead>Trạng thái</TableHead>
-                  <TableHead className="text-right">Tổng phải trả</TableHead>
-                  <TableHead className="text-right">Thao tác</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {list.map((order) => (
-                  <TableRow key={order.MaDonHang}>
-                    <TableCell className="font-mono font-medium">
-                      {order.MaDonHang}
-                    </TableCell>
-                    <TableCell>{formatDateTime(order.ThoiDiemDat)}</TableCell>
-                    <TableCell>{order.PhuongThucTT}</TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={
-                          order.TrangThaiHienTai === 'Đã hủy'
-                            ? 'destructive'
-                            : order.TrangThaiHienTai === 'Hoàn tất'
-                              ? 'default'
-                              : 'secondary'
-                        }
-                      >
-                        {order.TrangThaiHienTai}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right font-semibold tabular-nums">
-                      {formatVnd(order.TongTienPhaiTra)}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button asChild variant="outline" size="sm">
-                        <Link
-                          to={`/orders/${encodeURIComponent(order.MaDonHang)}`}
-                        >
-                          Xem chi tiết
-                        </Link>
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+          <ul className="grid gap-4 lg:grid-cols-2">
+            {list.map((order) => (
+              <li key={order.MaDonHang} className="storefront-panel min-w-0 space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="break-all text-base font-bold">Đơn {order.MaDonHang}</h2>
+                    <time className="text-sm text-[var(--text-secondary)]" dateTime={order.ThoiDiemDat}>
+                      {formatDateTime(order.ThoiDiemDat)}
+                    </time>
+                  </div>
+                  <Badge variant={order.TrangThaiHienTai === 'Đã hủy' ? 'destructive' : order.TrangThaiHienTai === 'Hoàn tất' ? 'default' : 'secondary'}>
+                    {order.TrangThaiHienTai}
+                  </Badge>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3">
+                  <div className="space-y-0.5">
+                    <p className="text-xs text-[var(--text-secondary)]">{order.PhuongThucTT === 'COD' ? 'Tiền mặt khi nhận hàng' : order.PhuongThucTT}</p>
+                    <p className="font-bold tabular-nums text-[var(--accent-primary)]">{formatVnd(order.TongTienPhaiTra)}</p>
+                  </div>
+                  <Button asChild variant="outline" className="rounded-full">
+                    <Link to={`/orders/${encodeURIComponent(order.MaDonHang)}`}>
+                      Xem chi tiết <ArrowRight size={16} aria-hidden="true" />
+                    </Link>
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
 
           {totalPages > 1 && (
             <div className="flex items-center justify-center gap-3">

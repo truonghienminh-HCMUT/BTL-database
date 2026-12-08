@@ -1,4 +1,4 @@
-import { Coffee, LogIn } from 'lucide-react';
+import { LogIn } from 'lucide-react';
 import * as React from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 
@@ -7,6 +7,7 @@ import { ErrorBanner } from '../../../components/ui/error-banner';
 import { Input } from '../../../components/ui/input';
 import { SqlApiError } from '../../../types/api';
 import { useAuth } from '../auth-context';
+import { StorefrontAuthLayout } from './storefront-auth-layout';
 
 interface LocationState {
   from?: { pathname: string; search?: string };
@@ -79,18 +80,8 @@ export function LoginPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-md flex-col gap-6 py-8">
-      <div className="space-y-2 text-center">
-        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[var(--bg-muted)]">
-          <Coffee className="h-5 w-5 text-[var(--accent-primary)]" />
-        </div>
-        <h1 className="text-2xl font-semibold tracking-tight">Đăng nhập</h1>
-        <p className="text-sm text-[var(--text-secondary)]">
-          Đăng nhập để đặt hàng, theo dõi đơn hoặc truy cập khu vực quản trị.
-        </p>
-      </div>
-
-      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6">
+    <StorefrontAuthLayout title="Đăng nhập" description="Đăng nhập để đặt món và theo dõi đơn hàng.">
+      <div>
         {state?.registeredMessage && (
           <div className="mb-4 rounded-md border border-[var(--accent-primary)]/40 bg-[var(--bg-muted)] px-3.5 py-2.5 text-sm text-[var(--text-primary)]">
             {state.registeredMessage}
@@ -109,7 +100,7 @@ export function LoginPage() {
               autoComplete="username"
               value={tenDangNhap}
               onChange={(e) => setTenDangNhap(e.target.value)}
-              placeholder="Ví dụ: demo_nd001"
+              placeholder="Nhập tên đăng nhập"
               required
             />
           </div>
@@ -129,18 +120,18 @@ export function LoginPage() {
             />
           </div>
 
-          <Button type="submit" className="w-full" disabled={isSubmitting}>
+          <Button type="submit" size="lg" className="w-full rounded-full" disabled={isSubmitting}>
             <LogIn className="h-4 w-4" />
             {isSubmitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
           </Button>
         </form>
 
         {import.meta.env.DEV && (
-          <div className="mt-5 border-t border-[var(--border-subtle)] pt-4">
-            <p className="mb-2 text-xs text-[var(--text-secondary)]">
-              Điền nhanh tên đăng nhập mẫu (dùng mật khẩu đã seed):
-            </p>
-            <div className="flex flex-wrap gap-2">
+          <details className="mt-5 border-t border-[var(--border-subtle)] pt-4">
+            <summary className="cursor-pointer text-sm font-medium text-[var(--text-secondary)]">
+              Tài khoản mẫu
+            </summary>
+            <div className="mt-3 flex flex-wrap gap-2">
               {DEMO_HINTS.map((hint) => (
                 <button
                   key={hint.username}
@@ -152,7 +143,7 @@ export function LoginPage() {
                 </button>
               ))}
             </div>
-          </div>
+          </details>
         )}
 
         <p className="mt-5 text-center text-sm text-[var(--text-secondary)]">
@@ -162,6 +153,6 @@ export function LoginPage() {
           </Link>
         </p>
       </div>
-    </div>
+    </StorefrontAuthLayout>
   );
 }

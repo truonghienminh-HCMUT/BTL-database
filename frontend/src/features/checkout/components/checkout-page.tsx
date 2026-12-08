@@ -3,6 +3,7 @@ import { Clock, MapPin, RefreshCw, ShoppingBag } from 'lucide-react';
 import * as React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
+import { StorefrontPageHeader } from '../../../components/layout/storefront-page-header';
 import { Button } from '../../../components/ui/button';
 import { ErrorBanner } from '../../../components/ui/error-banner';
 import { Input } from '../../../components/ui/input';
@@ -47,6 +48,7 @@ export function CheckoutPage() {
 
   const addresses = addressesQuery.data ?? [];
   const cart = cartQuery.data;
+  const loadError = cartQuery.error ?? addressesQuery.error;
 
   React.useEffect(() => {
     if (!selectedAddressId && addresses.length > 0) {
@@ -163,6 +165,15 @@ export function CheckoutPage() {
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="space-y-6">
+        <StorefrontPageHeader title="Đặt hàng" back={{ to: '/cart', label: 'Quay lại giỏ hàng' }} />
+        <ErrorBanner message={loadError.message} code={loadError instanceof SqlApiError ? loadError.code : undefined} />
+      </div>
+    );
+  }
+
   if (!cart?.MaGioHang || cart.DanhSach.length === 0) {
     return (
       <div className="space-y-4 py-12 text-center">
@@ -180,25 +191,24 @@ export function CheckoutPage() {
 
   return (
     <div className="space-y-6">
-      <div className="border-b border-[var(--border-subtle)] pb-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Xác nhận đặt hàng</h1>
-        <p className="text-sm text-[var(--text-secondary)]">
-          Giao hàng tại TP. Hồ Chí Minh, phí giao cố định 15.000 đ. Báo giá có hiệu lực 10 phút.
-        </p>
-      </div>
+      <StorefrontPageHeader
+        title="Đặt hàng"
+        back={{ to: '/cart', label: 'Quay lại giỏ hàng' }}
+        description="Giao hàng tại TP. Hồ Chí Minh, phí giao cố định 15.000 đ."
+      />
 
       <ErrorBanner message={generalError?.message} code={generalError?.code} />
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
-          <section className="space-y-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
-            <div className="flex items-center justify-between gap-2">
+      <div className="storefront-order-grid">
+        <div className="min-w-0 space-y-5">
+          <section className="storefront-panel space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-base font-semibold">
                 <MapPin className="h-4 w-4 text-[var(--accent-primary)]" />
                 Địa chỉ nhận hàng
               </h2>
               <Button asChild variant="outline" size="sm">
-                <Link to="/addresses">Quản lý địa chỉ</Link>
+                <Link to="/addresses" state={{ backToCheckout: true }}>Quản lý địa chỉ</Link>
               </Button>
             </div>
 
@@ -225,7 +235,7 @@ export function CheckoutPage() {
                         setSelectedAddressId(addr.MaDiaChi);
                         setQuote(null);
                       }}
-                      className="mt-1"
+                      className="storefront-choice-control mt-1"
                     />
                     <div className="min-w-0">
                       <p className="font-medium">
@@ -241,8 +251,8 @@ export function CheckoutPage() {
             )}
           </section>
 
-          <section className="space-y-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
-            <h2 className="text-base font-semibold">Phương thức thanh toán</h2>
+          <section className="storefront-panel space-y-3">
+            <h2>Phương thức thanh toán</h2>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label
                 className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 text-sm ${
@@ -259,10 +269,10 @@ export function CheckoutPage() {
                     setPhuongThucTT('COD');
                     setQuote(null);
                   }}
-                  className="mt-1"
+                  className="storefront-choice-control mt-1"
                 />
                 <div>
-                  <p className="font-medium">COD</p>
+                  <p className="font-medium">Tiền mặt khi nhận hàng</p>
                   <p className="text-xs text-[var(--text-secondary)]">
                     Thanh toán tiền mặt cho tài xế khi nhận hàng.
                   </p>
@@ -284,7 +294,7 @@ export function CheckoutPage() {
                     setPhuongThucTT('Trực tuyến');
                     setQuote(null);
                   }}
-                  className="mt-1"
+                  className="storefront-choice-control mt-1"
                 />
                 <div>
                   <p className="font-medium">Trực tuyến (mô phỏng)</p>
@@ -296,11 +306,12 @@ export function CheckoutPage() {
             </div>
           </section>
 
-          <section className="space-y-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
-            <h2 className="text-base font-semibold">Mã giảm giá & Ghi chú</h2>
+          <section className="storefront-panel space-y-3">
+            <h2>Mã giảm giá và ghi chú</h2>
             <div className="flex flex-col gap-2 sm:flex-row">
               <Input
                 value={chuoiMaSuDung}
+                aria-label="Mã giảm giá"
                 onChange={(e) => {
                   setChuoiMaSuDung(e.target.value);
                   setQuote(null);
@@ -340,8 +351,8 @@ export function CheckoutPage() {
           </section>
         </div>
 
-        <aside className="h-fit space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
-          <h2 className="text-lg font-semibold">Chi tiết thanh toán</h2>
+        <aside className="storefront-panel storefront-summary space-y-4">
+          <h2>Tóm tắt đơn hàng</h2>
 
           {!quote ? (
             <div className="space-y-3 text-sm text-[var(--text-secondary)]">
@@ -352,11 +363,12 @@ export function CheckoutPage() {
                 </strong>
               </p>
               <p>
-                Bấm <strong>Tính phí &amp; Áp dụng</strong> để lấy báo giá chính thức từ máy chủ trước khi đặt hàng.
+                Tính báo giá để xem phí giao và tổng tiền trước khi đặt. Báo giá có hiệu lực 10 phút.
               </p>
               <Button
                 type="button"
-                className="w-full"
+                size="lg"
+                className="w-full rounded-full"
                 disabled={!selectedAddressId || previewMutation.isPending}
                 onClick={handlePreview}
               >
@@ -411,7 +423,8 @@ export function CheckoutPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  className="w-full"
+                  size="lg"
+                  className="w-full rounded-full"
                   onClick={handlePreview}
                 >
                   Tính lại báo giá
@@ -419,7 +432,8 @@ export function CheckoutPage() {
               ) : (
                 <Button
                   type="button"
-                  className="w-full"
+                  size="lg"
+                  className="w-full rounded-full"
                   disabled={createMutation.isPending}
                   onClick={handlePlaceOrder}
                 >

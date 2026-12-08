@@ -3,6 +3,7 @@ import { AlertTriangle, Minus, Plus, ShoppingCart, Trash2 } from 'lucide-react';
 import * as React from 'react';
 import { Link } from 'react-router-dom';
 
+import { StorefrontPageHeader } from '../../../components/layout/storefront-page-header';
 import { Button } from '../../../components/ui/button';
 import { ErrorBanner } from '../../../components/ui/error-banner';
 import { formatVnd } from '../../../lib/api-client';
@@ -75,6 +76,7 @@ export function CartPage() {
   }, [cart]);
 
   const hasUnavailable = (cart?.DanhSach ?? []).some((item) => !item.CoTheDat);
+  const isUpdatingCart = updateMutation.isPending || deleteMutation.isPending;
   const error =
     (updateMutation.error instanceof SqlApiError ? updateMutation.error : null) ??
     (deleteMutation.error instanceof SqlApiError ? deleteMutation.error : null) ??
@@ -82,17 +84,11 @@ export function CartPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Giỏ hàng</h1>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Kiểm tra đồ uống, topping mua kèm và số lượng trước khi đặt hàng.
-          </p>
-        </div>
-        <Button asChild variant="outline" size="sm">
-          <Link to="/">Tiếp tục chọn món</Link>
-        </Button>
-      </div>
+      <StorefrontPageHeader
+        title="Giỏ hàng"
+        back={{ to: '/', label: 'Tiếp tục chọn món' }}
+        description={grouped.length > 0 ? `${grouped.length} dòng món trong giỏ` : undefined}
+      />
 
       <ErrorBanner
         message={
@@ -114,11 +110,11 @@ export function CartPage() {
       )}
 
       {cartQuery.isLoading ? (
-        <p className="py-12 text-center text-sm text-[var(--text-secondary)]">
+        <p role="status" className="py-12 text-center text-sm text-[var(--text-secondary)]">
           Đang tải giỏ hàng...
         </p>
       ) : !cart?.MaGioHang || grouped.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] py-14 text-center">
+        <div className="storefront-panel flex flex-col items-center justify-center gap-4 py-14 text-center">
           <ShoppingCart className="h-10 w-10 text-[var(--text-secondary)]/50" />
           <p className="text-sm text-[var(--text-secondary)]">
             Giỏ hàng của bạn đang trống.
@@ -128,8 +124,8 @@ export function CartPage() {
           </Button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div className="space-y-4 lg:col-span-2">
+        <div className="storefront-order-grid">
+          <div className="min-w-0 space-y-4">
             {grouped.map(({ main, toppings }) => {
               const maGioHang = cart.MaGioHang!;
               const lineTotal =
@@ -137,24 +133,21 @@ export function CartPage() {
                 toppings.reduce((sum, t) => sum + t.ThanhTien, 0);
 
               return (
-                <div
+                <article
                   key={main.STTDong}
-                  className="space-y-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4"
+                  className="storefront-panel space-y-3"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-2">
-                        <h2 className="font-semibold">{main.TenSanPham}</h2>
+                        <h2 className="text-lg font-semibold">{main.TenSanPham}</h2>
                         {!main.CoTheDat && (
                           <span className="rounded bg-[var(--danger)]/15 px-2 py-0.5 text-xs font-medium text-[var(--danger)]">
                             Không thể đặt
                           </span>
                         )}
                       </div>
-                      <p className="text-sm text-[var(--text-secondary)]">
-                        Phiên bản: {main.TenPhienBan} —{' '}
-                        {formatVnd(main.GiaBanHienTai)}
-                      </p>
+                      <p className="text-sm text-[var(--text-secondary)]">{main.TenPhienBan} — {formatVnd(main.GiaBanHienTai)}</p>
                       {main.GhiChuTuyChinh && (
                         <p className="text-xs text-[var(--text-secondary)]">
                           Ghi chú: {main.GhiChuTuyChinh}
@@ -167,9 +160,8 @@ export function CartPage() {
                         type="button"
                         variant="outline"
                         size="sm"
-                        disabled={
-                          main.SoLuong <= 1 || updateMutation.isPending
-                        }
+                        disabled={main.SoLuong <= 1 || isUpdatingCart}
+                        aria-label={`Giảm số lượng ${main.TenSanPham}`}
                         onClick={() =>
                           updateMutation.mutate({
                             sttDong: main.STTDong,
@@ -187,7 +179,8 @@ export function CartPage() {
                         type="button"
                         variant="outline"
                         size="sm"
-                        disabled={updateMutation.isPending}
+                        disabled={isUpdatingCart}
+                        aria-label={`Tăng số lượng ${main.TenSanPham}`}
                         onClick={() =>
                           updateMutation.mutate({
                             sttDong: main.STTDong,
@@ -202,7 +195,7 @@ export function CartPage() {
                         type="button"
                         variant="ghost"
                         size="sm"
-                        disabled={deleteMutation.isPending}
+                        disabled={isUpdatingCart}
                         onClick={() =>
                           deleteMutation.mutate({
                             sttDong: main.STTDong,
@@ -210,7 +203,7 @@ export function CartPage() {
                           })
                         }
                         className="text-[var(--danger)] hover:text-[var(--danger)]"
-                        title="Xóa dòng"
+                        aria-label={`Xóa ${main.TenSanPham} khỏi giỏ`}
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -242,13 +235,13 @@ export function CartPage() {
                   <div className="flex justify-end border-t border-[var(--border-subtle)] pt-2 text-sm font-semibold tabular-nums text-[var(--accent-primary)]">
                     Thành tiền: {formatVnd(lineTotal)}
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>
 
-          <aside className="h-fit space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
-            <h2 className="text-lg font-semibold">Tạm tính</h2>
+          <aside className="storefront-panel storefront-summary space-y-4">
+            <h2>Tạm tính</h2>
             <div className="flex items-center justify-between text-sm">
               <span className="text-[var(--text-secondary)]">Tổng tiền hàng</span>
               <span className="text-base font-semibold tabular-nums text-[var(--accent-primary)]">
@@ -258,13 +251,13 @@ export function CartPage() {
             <p className="text-xs text-[var(--text-secondary)]">
               Phí giao hàng (15.000 đ tại TP. Hồ Chí Minh) và mã giảm giá sẽ được tính ở bước đặt hàng.
             </p>
-            <Button
-              asChild
-              className="w-full"
-              disabled={hasUnavailable}
-            >
-              <Link to="/checkout">Tiến hành đặt hàng</Link>
-            </Button>
+            {hasUnavailable || isUpdatingCart ? (
+              <Button size="lg" className="w-full rounded-full" disabled>Tiến hành đặt hàng</Button>
+            ) : (
+              <Button asChild size="lg" className="w-full rounded-full">
+                <Link to="/checkout">Tiến hành đặt hàng</Link>
+              </Button>
+            )}
           </aside>
         </div>
       )}

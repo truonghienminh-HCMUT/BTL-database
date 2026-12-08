@@ -1,0 +1,76 @@
+﻿import { Coffee, IceCreamBowl } from 'lucide-react';
+import * as React from 'react';
+
+import { cn } from '../../../lib/utils';
+import type { Mon } from '../../../types/storefront.types';
+
+const demoImagePath = /^https:\/\/example\.invalid\/coffee-demo\/(sp\d{3})\.jpg$/i;
+const demoImages = import.meta.glob<string>(
+  '../../../assets/storefront/sp*.webp',
+  { eager: true, query: '?url', import: 'default' },
+);
+
+function ImageWithFallback({
+  sources,
+  mon,
+  className,
+  loading,
+  alt,
+}: {
+  sources: string[];
+  mon: Mon;
+  className?: string;
+  loading: 'lazy' | 'eager';
+  alt: string;
+}) {
+  const [index, setIndex] = React.useState(0);
+  const src = sources[index];
+
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt={alt}
+        loading={loading}
+        decoding="async"
+        onError={() => setIndex(index + 1)}
+        className={className}
+      />
+    );
+  }
+
+  const Icon = mon.LoaiSanPham === 'Topping' ? IceCreamBowl : Coffee;
+  return (
+    <div className={cn(className, 'grid place-items-center bg-[var(--bg-muted)] text-[var(--accent-primary)]')}>
+      <Icon className="size-10" aria-hidden="true" />
+    </div>
+  );
+}
+
+export function ProductImage({
+  mon,
+  className,
+  loading = 'lazy',
+  alt = mon.TenSanPham,
+}: {
+  mon: Mon;
+  className?: string;
+  loading?: 'lazy' | 'eager';
+  alt?: string;
+}) {
+  const sources = new Set<string>();
+  const illustrations = new Set<string>();
+  for (const url of mon.HinhAnh) {
+    const demo = demoImagePath.exec(url);
+    if (demo) {
+      const illustration = demoImages[`../../../assets/storefront/${demo[1].toLowerCase()}.webp`];
+      if (illustration) illustrations.add(illustration);
+    } else if (url.trim()) {
+      sources.add(url);
+    }
+  }
+
+  const orderedSources = [...sources, ...illustrations];
+
+  return <ImageWithFallback key={JSON.stringify(orderedSources)} sources={orderedSources} mon={mon} className={className} loading={loading} alt={alt} />;
+}

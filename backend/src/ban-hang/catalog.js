@@ -43,14 +43,14 @@ async function adminProduct(tx, product) {
 router.get('/danh-muc', route(async (req, res) => res.json(await rows(null, `SELECT ${categories}
     FROM dbo.DANH_MUC ORDER BY TenDanhMuc,MaDanhMuc`))));
 router.get('/thuc-don', route(async (req, res) => {
-    const dm = optional(req.query, 'MaDanhMuc'), kw = optional(req.query, 'TuKhoa', 120) ?? '';
+    const dm = optional(req.query, 'MaDanhMuc'), kw = optional(req.query, 'TuKhoa', 120);
     const type = req.query.LoaiSanPham === undefined ? null : oneOf(req.query.LoaiSanPham, ['Đồ uống','Topping']);
     const p = paging(req.query);
     const result = await transaction(async tx => {
         const items = await list(tx, p, productFields, productFrom,
             `s.TrangThaiKinhDoanh=N'Đang kinh doanh' AND (@dm IS NULL OR s.MaDanhMuc IN (SELECT MaDanhMuc FROM subtree))
              AND (@type IS NULL OR @type=CASE WHEN t.MaSanPham IS NULL THEN N'Đồ uống' ELSE N'Topping' END)
-             AND (CHARINDEX(@kw,s.TenSanPham)>0 OR EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM b
+             AND (@kw IS NULL OR CHARINDEX(@kw,s.TenSanPham)>0 OR EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM b
                 WHERE b.MaSanPham=s.MaSanPham AND CHARINDEX(@kw,b.TenPhienBan)>0))`,
             's.TenSanPham,s.MaSanPham', { dm, kw, type }, `;WITH subtree AS
                 (SELECT MaDanhMuc FROM dbo.DANH_MUC WHERE MaDanhMuc=@dm UNION ALL

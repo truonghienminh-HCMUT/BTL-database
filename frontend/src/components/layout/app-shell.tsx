@@ -32,7 +32,7 @@ export function AppShell() {
       <Route
         path="/"
         element={
-          <StorefrontShell>
+          <StorefrontShell home>
             <MenuPreviewPage />
           </StorefrontShell>
         }

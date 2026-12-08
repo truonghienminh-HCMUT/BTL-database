@@ -1,7 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import * as React from 'react';
+import { useLocation } from 'react-router-dom';
 
+import { StorefrontAccountNav } from '../../../components/layout/storefront-account-nav';
+import { StorefrontPageHeader } from '../../../components/layout/storefront-page-header';
 import { Button } from '../../../components/ui/button';
 import { ConfirmModal } from '../../../components/ui/confirm-modal';
 import { ErrorBanner } from '../../../components/ui/error-banner';
@@ -27,6 +30,7 @@ const EMPTY_FORM: DiaChiPayload = {
 
 export function AddressesPage() {
   const queryClient = useQueryClient();
+  const { state } = useLocation();
   const [editing, setEditing] = React.useState<DiaChi | null>(null);
   const [showForm, setShowForm] = React.useState(false);
   const [form, setForm] = React.useState<DiaChiPayload>(EMPTY_FORM);
@@ -93,33 +97,35 @@ export function AddressesPage() {
 
   const saveError =
     saveMutation.error instanceof SqlApiError ? saveMutation.error : null;
+  const addressError = addressesQuery.error ?? deleteMutation.error;
   const list = addressesQuery.data ?? [];
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Sổ địa chỉ nhận hàng
-          </h1>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Quy tắc giao hàng demo: chỉ hỗ trợ đặt hàng với địa chỉ có Tỉnh/Thành phố là{' '}
-            <strong>TP. Hồ Chí Minh</strong>.
-          </p>
-        </div>
-        <Button onClick={openCreate} size="sm">
-          <Plus className="h-4 w-4" />
-          Thêm địa chỉ
-        </Button>
-      </div>
+      <StorefrontPageHeader
+        title="Sổ địa chỉ"
+        description="Địa chỉ nhận món tại TP. Hồ Chí Minh."
+        back={state?.backToCheckout === true ? { to: '/checkout', label: 'Quay lại đặt hàng' } : undefined}
+        action={(
+          <Button onClick={openCreate} className="rounded-full">
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Thêm địa chỉ
+          </Button>
+        )}
+      />
+      <StorefrontAccountNav />
+      <ErrorBanner
+        message={addressError?.message}
+        code={addressError instanceof SqlApiError ? addressError.code : undefined}
+      />
 
       {showForm && (
         <form
           onSubmit={handleSubmit}
-          className="space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5"
+          className="storefront-panel space-y-4"
         >
-          <h2 className="text-base font-semibold">
-            {editing ? `Sửa địa chỉ ${editing.MaDiaChi}` : 'Thêm địa chỉ mới'}
+          <h2>
+            {editing ? `Sửa địa chỉ ${editing.NhanDiaChi}` : 'Thêm địa chỉ mới'}
           </h2>
           <ErrorBanner
             message={saveError?.message ?? saveMutation.error?.message}
@@ -127,10 +133,11 @@ export function AddressesPage() {
           />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div className="space-y-1">
-              <label className="text-xs text-[var(--text-secondary)]">
+              <label htmlFor="address-label" className="text-xs text-[var(--text-secondary)]">
                 Nhãn địa chỉ
               </label>
               <Input
+                id="address-label"
                 value={form.NhanDiaChi}
                 onChange={(e) =>
                   setForm({ ...form, NhanDiaChi: e.target.value })
@@ -140,10 +147,12 @@ export function AddressesPage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs text-[var(--text-secondary)]">
+              <label htmlFor="address-recipient" className="text-xs text-[var(--text-secondary)]">
                 Tên người nhận
               </label>
               <Input
+                id="address-recipient"
+                autoComplete="shipping name"
                 value={form.TenNguoiNhan}
                 onChange={(e) =>
                   setForm({ ...form, TenNguoiNhan: e.target.value })
@@ -152,10 +161,13 @@ export function AddressesPage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs text-[var(--text-secondary)]">
+              <label htmlFor="address-phone" className="text-xs text-[var(--text-secondary)]">
                 SĐT nhận hàng
               </label>
               <Input
+                id="address-phone"
+                type="tel"
+                autoComplete="shipping tel"
                 value={form.SDTNhanHang}
                 onChange={(e) =>
                   setForm({ ...form, SDTNhanHang: e.target.value })
@@ -164,10 +176,11 @@ export function AddressesPage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs text-[var(--text-secondary)]">
+              <label htmlFor="address-number" className="text-xs text-[var(--text-secondary)]">
                 Số nhà / Vị trí
               </label>
               <Input
+                id="address-number"
                 value={form.SoNhaViTri}
                 onChange={(e) =>
                   setForm({ ...form, SoNhaViTri: e.target.value })
@@ -176,30 +189,33 @@ export function AddressesPage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs text-[var(--text-secondary)]">
+              <label htmlFor="address-street" className="text-xs text-[var(--text-secondary)]">
                 Đường
               </label>
               <Input
+                id="address-street"
                 value={form.Duong}
                 onChange={(e) => setForm({ ...form, Duong: e.target.value })}
                 required
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs text-[var(--text-secondary)]">
+              <label htmlFor="address-ward" className="text-xs text-[var(--text-secondary)]">
                 Phường / Xã
               </label>
               <Input
+                id="address-ward"
                 value={form.PhuongXa}
                 onChange={(e) => setForm({ ...form, PhuongXa: e.target.value })}
                 required
               />
             </div>
             <div className="space-y-1 sm:col-span-2 lg:col-span-3">
-              <label className="text-xs text-[var(--text-secondary)]">
+              <label htmlFor="address-city" className="text-xs text-[var(--text-secondary)]">
                 Tỉnh / Thành phố (dùng &quot;TP. Hồ Chí Minh&quot; để đặt hàng)
               </label>
               <Input
+                id="address-city"
                 value={form.TinhThanhPho}
                 onChange={(e) =>
                   setForm({ ...form, TinhThanhPho: e.target.value })
@@ -232,8 +248,8 @@ export function AddressesPage() {
         <p className="py-10 text-center text-sm text-[var(--text-secondary)]">
           Đang tải sổ địa chỉ...
         </p>
-      ) : list.length === 0 ? (
-        <p className="py-10 text-center text-sm text-[var(--text-secondary)]">
+      ) : addressesQuery.isError ? null : list.length === 0 ? (
+        <p className="storefront-panel py-10 text-center text-sm text-[var(--text-secondary)]">
           Bạn chưa có địa chỉ nhận hàng nào.
         </p>
       ) : (
@@ -241,15 +257,12 @@ export function AddressesPage() {
           {list.map((addr) => (
             <div
               key={addr.MaDiaChi}
-              className="flex flex-col justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4"
+              className="storefront-panel flex flex-col justify-between gap-3"
             >
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <MapPin className="h-4 w-4 text-[var(--accent-primary)]" />
+                  <MapPin className="h-4 w-4 text-[var(--accent-primary)]" aria-hidden="true" />
                   <span className="font-semibold">{addr.NhanDiaChi}</span>
-                  <span className="font-mono text-xs text-[var(--text-secondary)]">
-                    {addr.MaDiaChi}
-                  </span>
                 </div>
                 <p className="text-sm">
                   {addr.TenNguoiNhan} — {addr.SDTNhanHang}

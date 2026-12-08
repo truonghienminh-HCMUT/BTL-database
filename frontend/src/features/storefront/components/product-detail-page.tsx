@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Coffee, ShoppingCart, Star } from 'lucide-react';
+import { ArrowLeft, ShoppingCart, Star } from 'lucide-react';
 import * as React from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
@@ -17,6 +17,7 @@ import {
   getPublicProduct,
   getPublicProductReviews,
 } from '../api/storefront-api';
+import { ProductImage } from './product-image';
 
 export function ProductDetailPage() {
   const { maSanPham = '' } = useParams();
@@ -48,6 +49,9 @@ export function ProductDetailPage() {
 
   const mon = productQuery.data;
   const isDrink = mon?.LoaiSanPham === 'Đồ uống';
+  const purchasableVariants = mon?.PhienBan.filter((variant) => variant.TrangThaiKhaDung === 'Đang bán') ?? [];
+  const selectedVariant = purchasableVariants.find((variant) => variant.MaPhienBan === selectedVariantId)
+    ?? purchasableVariants[0];
 
   const toppingsQuery = useQuery({
     queryKey: ['public-toppings'],
@@ -55,17 +59,6 @@ export function ProductDetailPage() {
       getPublicMenu({ LoaiSanPham: 'Topping', Trang: 1, KichThuoc: 50 }),
     enabled: Boolean(isDrink),
   });
-
-  React.useEffect(() => {
-    if (mon && !selectedVariantId) {
-      const firstAvailable = mon.PhienBan.find(
-        (v) => v.TrangThaiKhaDung === 'Đang bán',
-      );
-      if (firstAvailable) {
-        setSelectedVariantId(firstAvailable.MaPhienBan);
-      }
-    }
-  }, [mon, selectedVariantId]);
 
   const addMutation = useMutation({
     mutationFn: addCartItem,
@@ -122,7 +115,7 @@ export function ProductDetailPage() {
     if (!isCustomer) {
       return;
     }
-    if (!selectedVariantId) {
+    if (!selectedVariant) {
       return;
     }
 
@@ -136,7 +129,7 @@ export function ProductDetailPage() {
       : undefined;
 
     addMutation.mutate({
-      MaPhienBan: selectedVariantId,
+      MaPhienBan: selectedVariant.MaPhienBan,
       SoLuong: soLuong,
       GhiChuTuyChinh: ghiChu.trim() ? ghiChu.trim() : null,
       Topping:
@@ -183,53 +176,55 @@ export function ProductDetailPage() {
   const reviews = reviewsQuery.data?.DanhSach ?? [];
   const totalReviews = reviewsQuery.data?.TongSo ?? 0;
   const totalReviewPages = Math.max(1, Math.ceil(totalReviews / 5));
+  const perItemTotal = (selectedVariant?.GiaBanHienTai ?? 0) + availableToppings.reduce(
+    (sum, { variant }) => sum + variant.GiaBanHienTai * (selectedToppings[variant.MaPhienBan] ?? 0),
+    0,
+  );
 
   return (
     <div className="space-y-8">
-      <Button asChild variant="outline" size="sm">
-        <Link to="/">
-          <ArrowLeft className="h-4 w-4" />
-          Quay lại thực đơn
-        </Link>
-      </Button>
+      <Link to="/" className="storefront-back-link">
+        <ArrowLeft size={16} aria-hidden="true" />
+        Quay lại thực đơn
+      </Link>
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-        <div className="space-y-4">
-          {mon.HinhAnh[0] ? (
-            <img
-              src={mon.HinhAnh[0]}
-              alt={mon.TenSanPham}
-              className="aspect-square w-full rounded-lg border border-[var(--border-subtle)] object-cover"
-            />
-          ) : (
-            <div className="flex aspect-square w-full items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-muted)]">
-              <Coffee className="h-16 w-16 text-[var(--accent-primary)]/50" />
-            </div>
-          )}
+      <div className="storefront-product-layout">
+        <div className="storefront-product-media">
+          <ProductImage
+            mon={mon}
+            loading="eager"
+            className="aspect-square w-full rounded-[inherit] object-cover"
+          />
         </div>
 
-        <form onSubmit={handleAddToCart} className="space-y-6">
+        <form onSubmit={handleAddToCart} className="storefront-panel space-y-6">
           <div className="space-y-2">
             <Badge variant="secondary">{mon.LoaiSanPham}</Badge>
-            <h1 className="text-3xl font-semibold tracking-tight">
+            <h1 className="storefront-display-title">
               {mon.TenSanPham}
             </h1>
             {mon.MoTa && (
               <p className="text-sm text-[var(--text-secondary)]">{mon.MoTa}</p>
             )}
+            {selectedVariant && (
+              <p className="text-xl font-bold tabular-nums text-[var(--accent-primary)]">
+                {formatVnd(selectedVariant.GiaBanHienTai)}
+              </p>
+            )}
           </div>
 
-          <div className="space-y-2">
-            <p className="text-sm font-medium">Chọn phiên bản</p>
+          <fieldset className="min-w-0 space-y-2">
+            <legend className="px-0 text-sm font-semibold">Chọn phiên bản</legend>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {mon.PhienBan.map((v) => {
                 const disabled = v.TrangThaiKhaDung !== 'Đang bán';
-                const selected = selectedVariantId === v.MaPhienBan;
+                const selected = selectedVariant?.MaPhienBan === v.MaPhienBan;
                 return (
                   <button
                     key={v.MaPhienBan}
                     type="button"
                     disabled={disabled}
+                    aria-pressed={selected}
                     onClick={() => setSelectedVariantId(v.MaPhienBan)}
                     className={`flex flex-col items-start rounded-md border p-3 text-left transition-colors ${
                       selected
@@ -237,7 +232,7 @@ export function ProductDetailPage() {
                         : 'border-[var(--border-subtle)] bg-[var(--bg-card)]'
                     } ${disabled ? 'cursor-not-allowed opacity-50' : 'hover:border-[var(--accent-primary)]'}`}
                   >
-                    <div className="flex w-full items-center justify-between gap-2">
+                    <div className="flex w-full flex-wrap items-center justify-between gap-1.5">
                       <span className="font-medium">{v.TenPhienBan}</span>
                       <span className="font-semibold tabular-nums text-[var(--accent-primary)]">
                         {formatVnd(v.GiaBanHienTai)}
@@ -252,7 +247,7 @@ export function ProductDetailPage() {
                 );
               })}
             </div>
-          </div>
+          </fieldset>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1">
@@ -292,21 +287,22 @@ export function ProductDetailPage() {
           </div>
 
           {isDrink && availableToppings.length > 0 && (
-            <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
-              <p className="text-sm font-medium">
+            <fieldset className="min-w-0 space-y-2 border-t border-[var(--border-subtle)] pt-2">
+              <legend className="pr-2 text-sm font-semibold">
                 Topping mua kèm (tự động nhân theo {soLuong} ly)
-              </p>
+              </legend>
               <div className="space-y-2">
                 {availableToppings.map(({ productName, variant }) => {
                   const perCup = selectedToppings[variant.MaPhienBan] ?? 0;
                   return (
                     <div
                       key={variant.MaPhienBan}
-                      className="flex items-center justify-between gap-3 text-sm"
+                      className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] py-2 text-sm"
                     >
                       <label className="flex cursor-pointer items-center gap-2">
                         <input
                           type="checkbox"
+                          className="storefront-choice-control"
                           checked={perCup > 0}
                           onChange={() => toggleTopping(variant.MaPhienBan)}
                         />
@@ -322,6 +318,7 @@ export function ProductDetailPage() {
                           </span>
                           <Input
                             type="number"
+                            aria-label={`Số phần ${productName} trên mỗi ly`}
                             min={1}
                             max={10}
                             value={perCup}
@@ -339,7 +336,7 @@ export function ProductDetailPage() {
                   );
                 })}
               </div>
-            </div>
+            </fieldset>
           )}
 
           <ErrorBanner
@@ -348,7 +345,7 @@ export function ProductDetailPage() {
           />
 
           {successMsg && (
-            <div className="flex items-center justify-between rounded-md border border-[var(--accent-primary)]/40 bg-[var(--bg-muted)] px-3.5 py-2.5 text-sm">
+            <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--accent-primary)]/40 bg-[var(--bg-muted)] px-3.5 py-2.5 text-sm">
               <span>{successMsg}</span>
               <Link
                 to="/cart"
@@ -359,24 +356,31 @@ export function ProductDetailPage() {
             </div>
           )}
 
-          <Button
-            type="submit"
-            className="w-full"
-            disabled={
-              !selectedVariantId ||
-              addMutation.isPending ||
-              (Boolean(user) && !isCustomer)
-            }
-          >
-            <ShoppingCart className="h-4 w-4" />
-            {!user
-              ? 'Đăng nhập để thêm vào giỏ'
-              : !isCustomer
-                ? 'Tài khoản không có vai trò Khách hàng'
-                : addMutation.isPending
-                  ? 'Đang thêm...'
-                  : 'Thêm vào giỏ hàng'}
-          </Button>
+          <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
+            {selectedVariant && (
+              <div className="flex justify-between gap-3 text-sm font-semibold">
+                <span>Tạm tính</span>
+                <span className="tabular-nums text-[var(--accent-primary)]">{formatVnd(perItemTotal * soLuong)}</span>
+              </div>
+            )}
+            <Button
+              type="submit"
+              size="lg"
+              className="h-auto min-h-10 w-full whitespace-normal rounded-full py-2"
+              disabled={!selectedVariant || addMutation.isPending || (Boolean(user) && !isCustomer)}
+            >
+              <ShoppingCart className="h-4 w-4 shrink-0" />
+              {!selectedVariant
+                ? 'Món tạm hết'
+                : !user
+                  ? 'Đăng nhập để thêm vào giỏ'
+                  : !isCustomer
+                    ? 'Tài khoản không có vai trò Khách hàng'
+                    : addMutation.isPending
+                      ? 'Đang thêm...'
+                      : 'Thêm vào giỏ hàng'}
+            </Button>
+          </div>
         </form>
       </div>
 
