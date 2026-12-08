@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus } from 'lucide-react';
+import { Coffee, Pencil, Plus } from 'lucide-react';
 import * as React from 'react';
 
 import { Badge } from '../../../components/ui/badge';
@@ -41,9 +41,12 @@ export function AdminProductsPage() {
   const [thoiGianChuanBi, setThoiGianChuanBi] = React.useState('5');
   const [hinhAnhText, setHinhAnhText] = React.useState('');
 
+  const [trang, setTrang] = React.useState(1);
+  const kichThuoc = 20;
+
   const productsQuery = useQuery({
-    queryKey: ['admin-products'],
-    queryFn: () => getAdminProducts(1, 100),
+    queryKey: ['admin-products', trang],
+    queryFn: () => getAdminProducts(trang, kichThuoc),
   });
 
   const categoriesQuery = useQuery({
@@ -92,7 +95,15 @@ export function AdminProductsPage() {
   });
 
   const list = productsQuery.data?.DanhSach ?? [];
+  const totalPages = Math.max(
+    1,
+    Math.ceil((productsQuery.data?.TongSo ?? 0) / kichThuoc),
+  );
   const categories = categoriesQuery.data?.DanhSach ?? [];
+  const categoryMap = React.useMemo(
+    () => new Map(categories.map((c) => [c.MaDanhMuc, c.TenDanhMuc])),
+    [categories],
+  );
 
   function openCreate() {
     setEditing(null);
@@ -278,6 +289,7 @@ export function AdminProductsPage() {
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead>Ảnh</TableHead>
               <TableHead>Mã</TableHead>
               <TableHead>Tên sản phẩm</TableHead>
               <TableHead>Loại</TableHead>
@@ -289,10 +301,25 @@ export function AdminProductsPage() {
           <TableBody>
             {list.map((p) => (
               <TableRow key={p.MaSanPham}>
+                <TableCell>
+                  {p.HinhAnh[0] ? (
+                    <img
+                      src={p.HinhAnh[0]}
+                      alt={p.TenSanPham}
+                      className="h-10 w-10 rounded object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-10 w-10 items-center justify-center rounded bg-[var(--bg-muted)]">
+                      <Coffee className="h-4 w-4 text-[var(--accent-primary)]/60" />
+                    </div>
+                  )}
+                </TableCell>
                 <TableCell className="font-mono">{p.MaSanPham}</TableCell>
                 <TableCell className="font-medium">{p.TenSanPham}</TableCell>
                 <TableCell>{p.LoaiSanPham}</TableCell>
-                <TableCell className="font-mono text-xs">{p.MaDanhMuc}</TableCell>
+                <TableCell>
+                  {categoryMap.get(p.MaDanhMuc) ?? p.MaDanhMuc}
+                </TableCell>
                 <TableCell>
                   <Badge
                     variant={
@@ -315,6 +342,30 @@ export function AdminProductsPage() {
           </TableBody>
         </Table>
       </div>
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={trang <= 1}
+            onClick={() => setTrang((p) => Math.max(1, p - 1))}
+          >
+            Trang trước
+          </Button>
+          <span className="text-sm text-[var(--text-secondary)]">
+            Trang {trang} / {totalPages}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={trang >= totalPages}
+            onClick={() => setTrang((p) => Math.min(totalPages, p + 1))}
+          >
+            Trang sau
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

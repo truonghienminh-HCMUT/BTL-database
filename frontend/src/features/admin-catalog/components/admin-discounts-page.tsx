@@ -50,9 +50,12 @@ export function AdminDiscountsPage() {
   const [gioiHanLuotDung, setGioiHanLuotDung] = React.useState('50');
   const [selectedProducts, setSelectedProducts] = React.useState<string[]>([]);
 
+  const [trang, setTrang] = React.useState(1);
+  const kichThuoc = 20;
+
   const discountsQuery = useQuery({
-    queryKey: ['admin-discounts'],
-    queryFn: () => getAdminDiscounts(1, 100),
+    queryKey: ['admin-discounts', trang],
+    queryFn: () => getAdminDiscounts(trang, kichThuoc),
   });
 
   const productsQuery = useQuery({
@@ -88,6 +91,10 @@ export function AdminDiscountsPage() {
   });
 
   const list = discountsQuery.data?.DanhSach ?? [];
+  const totalPages = Math.max(
+    1,
+    Math.ceil((discountsQuery.data?.TongSo ?? 0) / kichThuoc),
+  );
   const products = productsQuery.data?.DanhSach ?? [];
 
   function openCreate() {
@@ -224,7 +231,8 @@ export function AdminDiscountsPage() {
               </label>
               <Input
                 type="number"
-                min={1}
+                min={loaiGiam === 'Phần trăm' ? 0.01 : 1}
+                step={loaiGiam === 'Phần trăm' ? '0.01' : '1'}
                 value={giaTriGiam}
                 onChange={(e) => setGiaTriGiam(e.target.value)}
                 required
@@ -352,6 +360,30 @@ export function AdminDiscountsPage() {
           </TableBody>
         </Table>
       </div>
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={trang <= 1}
+            onClick={() => setTrang((p) => Math.max(1, p - 1))}
+          >
+            Trang trước
+          </Button>
+          <span className="text-sm text-[var(--text-secondary)]">
+            Trang {trang} / {totalPages}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={trang >= totalPages}
+            onClick={() => setTrang((p) => Math.min(totalPages, p + 1))}
+          >
+            Trang sau
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

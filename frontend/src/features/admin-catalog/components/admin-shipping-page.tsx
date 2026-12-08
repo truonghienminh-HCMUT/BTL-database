@@ -32,9 +32,12 @@ export function AdminShippingPage() {
   const [trangThai, setTrangThai] = React.useState<HoatDong>('Hoạt động');
   const [phonesText, setPhonesText] = React.useState('');
 
+  const [trang, setTrang] = React.useState(1);
+  const kichThuoc = 20;
+
   const query = useQuery({
-    queryKey: ['admin-shipping'],
-    queryFn: () => getAdminShipping({ KichThuoc: 100 }),
+    queryKey: ['admin-shipping', trang],
+    queryFn: () => getAdminShipping({ Trang: trang, KichThuoc: kichThuoc }),
   });
 
   const saveMutation = useMutation({
@@ -63,6 +66,10 @@ export function AdminShippingPage() {
   });
 
   const list = query.data?.DanhSach ?? [];
+  const totalPages = Math.max(
+    1,
+    Math.ceil((query.data?.TongSo ?? 0) / kichThuoc),
+  );
 
   function openCreate() {
     setEditing(null);
@@ -214,6 +221,30 @@ export function AdminShippingPage() {
           </TableBody>
         </Table>
       </div>
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={trang <= 1}
+            onClick={() => setTrang((p) => Math.max(1, p - 1))}
+          >
+            Trang trước
+          </Button>
+          <span className="text-sm text-[var(--text-secondary)]">
+            Trang {trang} / {totalPages}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={trang >= totalPages}
+            onClick={() => setTrang((p) => Math.min(totalPages, p + 1))}
+          >
+            Trang sau
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

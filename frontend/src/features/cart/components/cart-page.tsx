@@ -31,6 +31,11 @@ export function CartPage() {
     onSuccess: (updated) => {
       queryClient.setQueryData(['cart'], updated);
     },
+    onError: (err) => {
+      if (err instanceof SqlApiError && Number(err.code) === 57006) {
+        queryClient.invalidateQueries({ queryKey: ['cart'] });
+      }
+    },
   });
 
   const deleteMutation = useMutation({
@@ -43,6 +48,11 @@ export function CartPage() {
     }) => deleteCartItem(sttDong, maGioHang),
     onSuccess: (updated) => {
       queryClient.setQueryData(['cart'], updated);
+    },
+    onError: (err) => {
+      if (err instanceof SqlApiError && Number(err.code) === 57006) {
+        queryClient.invalidateQueries({ queryKey: ['cart'] });
+      }
     },
   });
 
