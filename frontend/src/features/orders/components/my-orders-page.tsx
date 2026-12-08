@@ -1,0 +1,221 @@
+import { useQuery } from '@tanstack/react-query';
+import * as React from 'react';
+import { Link } from 'react-router-dom';
+
+import { Badge } from '../../../components/ui/badge';
+import { Button } from '../../../components/ui/button';
+import { ErrorBanner } from '../../../components/ui/error-banner';
+import { Input } from '../../../components/ui/input';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '../../../components/ui/table';
+import { formatDateTime, formatVnd } from '../../../lib/api-client';
+import { SqlApiError } from '../../../types/api';
+import type { TrangThaiDon } from '../../../types/cart-order.types';
+import { getMyOrders } from '../api/orders-api';
+
+const ORDER_STATUSES: ('' | TrangThaiDon)[] = [
+  '',
+  'Chờ xác nhận',
+  'Đã xác nhận',
+  'Đang chuẩn bị',
+  'Đang giao',
+  'Hoàn tất',
+  'Đã hủy',
+];
+
+export function MyOrdersPage() {
+  const [status, setStatus] = React.useState<'' | TrangThaiDon>('');
+  const [tuNgay, setTuNgay] = React.useState('');
+  const [denNgay, setDenNgay] = React.useState('');
+  const [trang, setTrang] = React.useState(1);
+  const kichThuoc = 10;
+
+  const ordersQuery = useQuery({
+    queryKey: ['my-orders', status, tuNgay, denNgay, trang],
+    queryFn: () =>
+      getMyOrders({
+        TrangThaiHienTai: status,
+        TuNgay: tuNgay || undefined,
+        DenNgay: denNgay || undefined,
+        Trang: trang,
+        KichThuoc: kichThuoc,
+      }),
+  });
+
+  const apiError =
+    ordersQuery.error instanceof SqlApiError ? ordersQuery.error : null;
+  const list = ordersQuery.data?.DanhSach ?? [];
+  const totalPages = Math.max(
+    1,
+    Math.ceil((ordersQuery.data?.TongSo ?? 0) / kichThuoc),
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="border-b border-[var(--border-subtle)] pb-4">
+        <h1 className="text-2xl font-semibold tracking-tight">Đơn hàng của tôi</h1>
+        <p className="text-sm text-[var(--text-secondary)]">
+          Theo dõi trạng thái giao hàng, thanh toán và đánh giá sản phẩm sau khi hoàn tất.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:grid-cols-4">
+        <div className="space-y-1">
+          <label className="text-xs text-[var(--text-secondary)]">Trạng thái</label>
+          <select
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value as '' | TrangThaiDon);
+              setTrang(1);
+            }}
+            className="h-9 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-sm"
+          >
+            {ORDER_STATUSES.map((s) => (
+              <option key={s || 'all'} value={s}>
+                {s || 'Tất cả trạng thái'}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-1">
+          <label className="text-xs text-[var(--text-secondary)]">Từ ngày</label>
+          <Input
+            type="date"
+            value={tuNgay}
+            onChange={(e) => {
+              setTuNgay(e.target.value);
+              setTrang(1);
+            }}
+          />
+        </div>
+
+        <div className="space-y-1">
+          <label className="text-xs text-[var(--text-secondary)]">Đến ngày</label>
+          <Input
+            type="date"
+            value={denNgay}
+            onChange={(e) => {
+              setDenNgay(e.target.value);
+              setTrang(1);
+            }}
+          />
+        </div>
+
+        <div className="flex items-end">
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full"
+            onClick={() => {
+              setStatus('');
+              setTuNgay('');
+              setDenNgay('');
+              setTrang(1);
+            }}
+          >
+            Đặt lại
+          </Button>
+        </div>
+      </div>
+
+      <ErrorBanner
+        message={apiError?.message ?? ordersQuery.error?.message}
+        code={apiError?.code}
+      />
+
+      {ordersQuery.isLoading ? (
+        <p className="py-10 text-center text-sm text-[var(--text-secondary)]">
+          Đang tải danh sách đơn hàng...
+        </p>
+      ) : list.length === 0 ? (
+        <p className="py-10 text-center text-sm text-[var(--text-secondary)]">
+          Chưa có đơn hàng nào khớp bộ lọc.
+        </p>
+      ) : (
+        <div className="space-y-4">
+          <div className="overflow-x-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)]">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Mã đơn</TableHead>
+                  <TableHead>Thời điểm đặt</TableHead>
+                  <TableHead>Phương thức</TableHead>
+                  <TableHead>Trạng thái</TableHead>
+                  <TableHead className="text-right">Tổng phải trả</TableHead>
+                  <TableHead className="text-right">Thao tác</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {list.map((order) => (
+                  <TableRow key={order.MaDonHang}>
+                    <TableCell className="font-mono font-medium">
+                      {order.MaDonHang}
+                    </TableCell>
+                    <TableCell>{formatDateTime(order.ThoiDiemDat)}</TableCell>
+                    <TableCell>{order.PhuongThucTT}</TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={
+                          order.TrangThaiHienTai === 'Đã hủy'
+                            ? 'destructive'
+                            : order.TrangThaiHienTai === 'Hoàn tất'
+                              ? 'default'
+                              : 'secondary'
+                        }
+                      >
+                        {order.TrangThaiHienTai}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right font-semibold tabular-nums">
+                      {formatVnd(order.TongTienPhaiTra)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button asChild variant="outline" size="sm">
+                        <Link
+                          to={`/orders/${encodeURIComponent(order.MaDonHang)}`}
+                        >
+                          Xem chi tiết
+                        </Link>
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+
+          {totalPages > 1 && (
+            <div className="flex items-center justify-center gap-3">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={trang <= 1}
+                onClick={() => setTrang((p) => Math.max(1, p - 1))}
+              >
+                Trang trước
+              </Button>
+              <span className="text-sm text-[var(--text-secondary)]">
+                Trang {trang} / {totalPages}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={trang >= totalPages}
+                onClick={() => setTrang((p) => Math.min(totalPages, p + 1))}
+              >
+                Trang sau
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

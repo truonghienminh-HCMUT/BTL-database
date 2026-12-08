@@ -5,6 +5,7 @@ import { getCustomers } from '../api/reports-api';
 import { BestSellersCard } from './best-sellers-card';
 import { CustomerRankCard } from './customer-rank-card';
 import { RefundCheckCard } from './refund-check-card';
+import { SalesReportCard } from './sales-report-card';
 
 export function ReportsDashboardPage() {
   const categoriesQuery = useQuery({
@@ -21,12 +22,14 @@ export function ReportsDashboardPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">
-          Báo cáo &amp; Đối soát
+          Báo cáo &amp; Thống kê
         </h1>
         <p className="text-sm text-[var(--text-secondary)]">
-          Thực thi trực tiếp SP thống kê bán chạy, hàm xếp hạng khách hàng và hàm đối soát hoàn tiền
+          Tổng hợp doanh thu, đối soát dòng tiền, sản phẩm bán chạy, xếp hạng khách hàng và tra cứu hoàn tiền.
         </p>
       </div>
+
+      <SalesReportCard />
 
       <BestSellersCard categories={categoriesQuery.data ?? []} />
 

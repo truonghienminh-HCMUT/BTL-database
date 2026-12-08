@@ -53,7 +53,6 @@ export function CustomerRankCard({ customers }: CustomerRankCardProps) {
 
   const apiError = mutation.error instanceof SqlApiError ? mutation.error : null;
   const rawResult = mutation.data?.XepHang;
-  const isSqlTextError = Boolean(rawResult && rawResult.startsWith('LỖI:'));
 
   return (
     <section className="space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
@@ -118,23 +117,17 @@ export function CustomerRankCard({ customers }: CustomerRankCardProps) {
 
       {mutation.isSuccess && rawResult && (
         <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-          {isSqlTextError ? (
-            <p className="text-sm font-medium text-[var(--danger)]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm text-[var(--text-secondary)]">
+              Hạng năm {nam}:
+            </span>
+            <Badge
+              variant={rawResult === 'Chưa có đơn' ? 'secondary' : 'default'}
+              className="px-3 py-1 text-sm"
+            >
               {rawResult}
-            </p>
-          ) : (
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm text-[var(--text-secondary)]">
-                Hạng năm {nam}:
-              </span>
-              <Badge
-                variant={rawResult === 'Chưa có đơn' ? 'secondary' : 'default'}
-                className="px-3 py-1 text-sm"
-              >
-                {rawResult}
-              </Badge>
-            </div>
-          )}
+            </Badge>
+          </div>
         </div>
       )}
     </section>

@@ -1,3 +1,10 @@
+export interface PaginatedResponse<T> {
+  DanhSach: T[];
+  Trang: number;
+  KichThuoc: number;
+  TongSo: number;
+}
+
 export interface ApiErrorPayload {
   maLoi?: number | string;
   thongBao?: string;
