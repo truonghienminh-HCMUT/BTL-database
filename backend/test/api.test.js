@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const { after, before, test } = require('node:test');
-const app = require('../src/server');
+const app = require('../src/server').createApp({ legacyPublic: true });
 const db = require('../src/db');
 
 let server;

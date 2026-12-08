@@ -2,7 +2,7 @@ const sql = require('mssql');
 
 let connection;
 
-async function request() {
+async function pool() {
     if (!connection) {
         const { DB_SERVER, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_TRUST_CERT } = process.env;
         if (!DB_SERVER || !DB_NAME || !DB_USER || !DB_PASSWORD) {
@@ -28,7 +28,11 @@ async function request() {
         });
     }
 
-    return (await connection).request();
+    return connection;
 }
 
-module.exports = { request };
+async function request() {
+    return (await pool()).request();
+}
+
+module.exports = { request, pool };

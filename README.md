@@ -1,57 +1,166 @@
-# BTL2 CO2013 – Online Coffee Store (1A)
+# BTL2 CO2013 – Online Coffee Store
 
-Phần 1A gồm lược đồ 22 bảng, dữ liệu mẫu, 2 trigger tính tiền (2.2.2), 8 trigger kiểm tra liên bảng (1.1), bộ kiểm thử và hợp đồng lược đồ.
+Hệ thống quản lý và bán hàng quán cà phê trực tuyến (BTL2 môn Cơ sở dữ liệu – CO2013), gồm:
+- **Database (`database/`)**: Lược đồ 22 bảng, dữ liệu mẫu, trigger, stored procedure, function và bộ kiểm thử SQL Server (đầy đủ 1A, 2A, 2B, 2C, 3A, 3B).
+- **Backend (`backend/`)**: REST API sử dụng Node.js 24, Express và `mssql` ([API Contract](docs/btl2/contracts/api-contract.md)).
+- **Frontend (`frontend/`)**: Giao diện React + TypeScript + Vite + Tailwind CSS.
 
-## Chạy phần 1A
+---
 
-1. Giải nén toàn bộ ZIP vào thư mục bất kỳ. Mở SSMS, kết nối SQL Server trên máy của mình (ví dụ `localhost`, Windows Authentication, quyền tạo database).
-2. Mở `database/run_1a.sql`, bật **Query → SQLCMD Mode**. Không cần chỉnh đường dẫn hoặc cài Python.
-3. Database mặc định: `CO2013_BTL2_Coffee_1A`. Nếu đã tồn tại, đổi `DatabaseName` ở đầu file sang tên mới (chữ cái, số, gạch dưới). Script không xóa database cũ.
-4. Bỏ vùng bôi đen và F5. Xem 22 bảng trong Results và dòng `PASS 1A` trong Messages.
+## 1. Yêu cầu cài đặt
 
-Nếu cần chạy riêng bộ test, dùng `python tools/build_sql.py tests` để tạo `database/tests/run_1a_tests_standalone.sql`, mở file này, chọn đúng database đã dựng (không chọn master), bật SQLCMD Mode và F5.
+Trước khi chạy dự án trên máy mới, cần cài đặt sẵn:
+1. **SQL Server** (cài trực tiếp trên Windows hoặc chạy qua Docker) và **SSMS** (SQL Server Management Studio).
+2. **Node.js 24.x** (bắt buộc bản 24 để hỗ trợ `--env-file-if-exists=.env` và `--watch` trong [backend/package.json](backend/package.json)).
+3. **pnpm** cho Frontend (nếu chưa có sẵn, chạy `corepack enable` bằng quyền Administrator hoặc dùng `corepack pnpm ...`).
+4. **Python 3** (chỉ cần nếu bạn sửa file SQL nguồn và cần build lại file gộp).
 
-Demo: mở `docs/btl2/demo/demo-1a.sql`, chọn đúng database và F5. Script tự rollback dữ liệu thử. Xem kết quả dự kiến trong báo cáo.
+---
 
-## Phát triển và ghép bài
+## 2. Hướng dẫn chạy nhanh (Database + Backend + Frontend)
 
-- Sửa SQL ở các file riêng trong `database/schema`, `seed`, `triggers`, `tests` và các thư mục theo phân công; không sửa logic trực tiếp trong file SQL gộp.
-- Không tự ý đổi tên bảng/cột, kiểu dữ liệu, miền trạng thái, khóa hoặc mã dữ liệu mẫu trong Schema Contract. Backend dùng cấu hình kết nối SQL Server của máy chạy ứng dụng.
-- `run_1a_modular.sql`, `run_all.sql` và `run_1a_tests.sql` là runner dạng module. Chỉ khi chạy trực tiếp dạng module mới cần `ProjectRoot` tuyệt đối tới thư mục chứa README. Ưu tiên bản gộp tự chứa.
-- Khi sửa nguồn, mở Terminal tại thư mục chứa README và chạy Python 3 (chỉ thư viện chuẩn):
+### Bước 1: Dựng Database trên SQL Server (SSMS)
 
-  ```text
-  python tools/build_sql.py 1a
-  python tools/build_sql.py tests
+1. Mở **SSMS**, kết nối vào SQL Server bằng tài khoản có quyền tạo database (`Windows Authentication` hoặc `sa`).
+2. Mở file [database/run_all_standalone.sql](database/run_all_standalone.sql).
+3. Trên thanh menu SSMS, bật **Query → SQLCMD Mode**.
+4. Kiểm tra dòng `:setvar DatabaseName` ở đầu file (mặc định là `CO2013_BTL2_Coffee_B2C`).
+   - Script **không xóa DB cũ**. Nếu DB trùng tên đã tồn tại, hãy đổi sang tên mới (chỉ gồm chữ cái, số, `_`) hoặc tự xóa DB cũ trước.
+5. Đảm bảo không bôi đen đoạn code nào và nhấn **F5**.
+6. Chờ đến khi tab **Messages** hiển thị dòng cuối:
+   `PASS: toàn bộ các bộ test SQL được include đã hoàn thành.`
+
+### Bước 2: Bật kết nối & cấp quyền cho Backend
+
+1. **Đảm bảo SQL Server cho phép kết nối qua TCP/IP cổng `1433` và SQL Server Authentication:**
+   - **Nếu dùng Docker SQL Server:** mặc định đã bật sẵn cả 2.
+   - **Nếu cài SQL Server trực tiếp trên Windows:**
+     - Trong SSMS: chuột phải vào Server → *Properties* → *Security* → chọn **SQL Server and Windows Authentication mode** → **OK**.
+     - Trong *SQL Server Configuration Manager* → *SQL Server Network Configuration* → *Protocols* → bật **TCP/IP**, vào tab *IP Addresses* → mục *IPAll* đặt `TCP Port = 1433`.
+     - Restart dịch vụ SQL Server.
+2. **Tạo login `btl2_app`** (nếu chưa có) bằng cách mở **New Query** trong SSMS và chạy (thay mật khẩu theo ý bạn):
+   ```sql
+   IF SUSER_ID(N'btl2_app') IS NULL
+       CREATE LOGIN [btl2_app] WITH PASSWORD = N'MatKhauSQLCuaBan123', CHECK_POLICY = OFF;
+   ```
+3. **Cấp quyền trên DB vừa dựng:**
+   - Trên thanh công cụ SSMS, chọn đúng tên database ở bước 1 (ví dụ `CO2013_BTL2_Coffee_B2C`, không để ở `master`).
+   - Mở file [backend/scripts/grant-demo-app.sql](backend/scripts/grant-demo-app.sql) và nhấn **F5** (không cần SQLCMD Mode).
+
+### Bước 3: Cấu hình & chạy Backend (`backend/`)
+
+1. Mở terminal tại thư mục `backend/` và cài thư viện:
+   ```powershell
+   cd backend
+   npm ci
+   ```
+   *(Trên PowerShell có thể dùng `npm.cmd` thay `npm` nếu gặp lỗi ExecutionPolicy).*
+2. Tạo file `backend/.env` bằng cách copy từ [backend/.env.example](backend/.env.example) và điền đầy đủ thông tin:
+   ```env
+   DB_SERVER=127.0.0.1
+   DB_PORT=1433
+   DB_NAME=CO2013_BTL2_Coffee_B2C
+   DB_USER=btl2_app
+   DB_PASSWORD=MatKhauSQLCuaBan123
+   DB_TRUST_CERT=true
+   PORT=3001
+   PAYMENT_DEMO=true
+   COOKIE_SECURE=false
+   LEGACY_PUBLIC_API=true
+   DEMO_SEED_PASSWORD=MatKhauWebDemo123
+   ```
+   - `DB_NAME`: phải trùng tên database đã dựng ở Bước 1.
+   - `DB_PASSWORD`: mật khẩu của login `btl2_app` ở Bước 2.
+   - `LEGACY_PUBLIC_API=true`: cần thiết khi chạy local cùng các màn hình Frontend hiện tại (chưa tích hợp đăng nhập QTV/CSRF).
+   - `DEMO_SEED_PASSWORD`: mật khẩu đăng nhập website cho các tài khoản mẫu (dài 8–72 byte UTF-8).
+3. Cài mật khẩu web cho dữ liệu mẫu (chỉ cần chạy 1 lần cho mỗi DB mới) và khởi động Backend:
+   ```powershell
+   npm run seed:demo-auth
+   npm run dev
+   ```
+   Thành công khi thấy `BE BTL2 đang chạy tại http://localhost:3001`.
+   Có thể kiểm tra nhanh API tại `http://localhost:3001/api/ban-hang/thuc-don`.
+
+### Bước 4: Cài đặt & chạy Frontend (`frontend/`)
+
+1. Mở **một terminal thứ 2** tại thư mục `frontend/`:
+   ```powershell
+   cd frontend
+   pnpm install
+   pnpm dev
+   ```
+   *(Nếu máy chưa có `pnpm` trong PATH nhưng đã cài sẵn `node_modules` hoặc có `corepack`, có thể dùng `corepack pnpm dev` hoặc `npm run dev`).*
+2. Mở trình duyệt truy cập URL do Vite in ra (mặc định `http://localhost:5173`). Vite đã cấu hình proxy `/api` sang `http://localhost:3001` trong [frontend/vite.config.ts](frontend/vite.config.ts).
+
+---
+
+## 3. Các màn hình & tài khoản mẫu
+
+### Đường dẫn trên trình duyệt
+- `http://localhost:5173/` — Thực đơn cà phê (Storefront)
+- `http://localhost:5173/admin/variants` — Quản lý phiên bản sản phẩm (CRUD 2A & lọc danh sách 3A)
+- `http://localhost:5173/admin/reports` — Báo cáo thống kê (bán chạy 2B, xếp hạng khách hàng 2C, số tiền còn phải hoàn 3B)
+
+### Tài khoản mẫu
+Chi tiết đầy đủ xem tại [backend/README.md](backend/README.md#tài-khoản-và-hồ-sơ-mẫu). Mật khẩu đăng nhập website là giá trị `DEMO_SEED_PASSWORD` bạn đã đặt trong `backend/.env`:
+- **Khách hàng:** `demo_nd001` đến `demo_nd008`
+- **Khách hàng & Quản trị viên:** `demo_nd009`
+- **Quản trị viên:** `demo_nd010` đến `demo_nd012` (`demo_nd013` bị khóa)
+
+---
+
+## 4. Kiểm thử & các lệnh thường dùng
+
+- **Test unit Backend** (mock SQL):
+  ```powershell
+  cd backend
+  npm test
   ```
+- **Chạy riêng DB phần 1A**: mở [database/run_1a.sql](database/run_1a.sql) trong SSMS, bật **Query → SQLCMD Mode**, nhấn **F5** (DB mặc định: `CO2013_BTL2_Coffee_1A`, kết thúc bằng `PASS 1A`).
+- **Chạy riêng DB tích hợp 1A + 2A + 2B + 2C**: mở [database/run_tich_hop_standalone.sql](database/run_tich_hop_standalone.sql), bật **Query → SQLCMD Mode**, nhấn **F5** (xem thêm [docs/btl2/tich-hop.md](docs/btl2/tich-hop.md)).
+- **Chạy demo SQL trên DB đã dựng** (tự rollback dữ liệu thử): mở [docs/btl2/demo/demo-1a.sql](docs/btl2/demo/demo-1a.sql), [demo-2b.sql](docs/btl2/demo/demo-2b.sql) hoặc [demo-2c.sql](docs/btl2/demo/demo-2c.sql), chọn đúng DB rồi **F5**.
 
-  Có thể dùng `py -3` thay `python` trên Windows.
+---
 
-| Vai | File SQL cần ghép (tương đối từ thư mục gói) |
+## 5. Xử lý lỗi thường gặp
+
+- **`51001: Tên CSDL đã tồn tại` (SSMS):** Đổi giá trị `:setvar DatabaseName` ở đầu file SQL sang tên khác hoặc xóa DB cũ rồi chạy lại.
+- **`EADDRINUSE: address already in use ::1:3001` (Backend):** Cổng `3001` đang bị tiến trình `node` cũ chiếm giữ. Tìm và tắt tiến trình trên cổng `3001` (`Get-NetTCPConnection -LocalPort 3001 -State Listen` → `Stop-Process -Id <PID> -Force`) hoặc đổi `PORT` trong `.env` và `frontend/vite.config.ts`.
+- **`Mã lỗi SQL: 57003 — Vui lòng đăng nhập hoặc kiểm tra thông tin đăng nhập` (Web):** Thiếu `LEGACY_PUBLIC_API=true` trong `backend/.env` hoặc chưa khởi động lại Backend sau khi sửa `.env`.
+- **`ECONNREFUSED 127.0.0.1:1433` hoặc `Login failed for user 'btl2_app'`:** SQL Server chưa chạy, chưa bật TCP/IP cổng `1433`, chưa bật Mixed Mode, hoặc sai `DB_PASSWORD` / chưa chạy [grant-demo-app.sql](backend/scripts/grant-demo-app.sql) trên đúng DB.
+
+---
+
+## 6. Phát triển và ghép bài SQL
+
+- Sửa SQL ở các file riêng trong `database/schema`, `seed`, `triggers`, `procedures`, `functions`, `tests`; **không sửa trực tiếp logic trong các file gộp** (`run_all_standalone.sql`, `run_1a.sql`, `run_tich_hop_standalone.sql`).
+- Không tự ý đổi tên bảng/cột, kiểu dữ liệu, miền trạng thái, khóa hoặc mã dữ liệu mẫu trong [Schema Contract](docs/btl2/contracts/schema-contract.md).
+- `run_1a_modular.sql`, `run_all.sql` và `run_1a_tests.sql` là runner dạng module (chỉ khi chạy trực tiếp dạng module mới cần `ProjectRoot` tuyệt đối tới thư mục gốc). Ưu tiên dùng bản gộp tự chứa.
+- Khi sửa file SQL nguồn, mở Terminal tại thư mục gốc và chạy Python 3 để sinh lại bản gộp:
+  ```powershell
+  python tools/build_sql.py all    # Sinh database/run_all_standalone.sql
+  python tools/build_sql.py 1a     # Sinh database/run_1a.sql
+  python tools/build_sql.py tests  # Sinh database/tests/run_1a_tests_standalone.sql
+  python tools/build_2b.py         # Sinh database/run_tich_hop_standalone.sql
+  ```
+- Các file SQL dùng UTF-8 BOM; khi ghi dữ liệu từ phiên SSMS mới lên bảng có filtered index, cần chạy các tùy chọn phiên trong [database/schema/session_options.sql](database/schema/session_options.sql).
+
+| Vai | File SQL cần ghép (tương đối từ thư mục gốc) |
 |---|---|
-| 2A | `database/procedures/crud/sp_themphienban.sql`, `sp_suaphienban.sql`, `sp_xoaphienban.sql` cùng thư mục |
+| 2A | `database/procedures/crud/sp_themphienban.sql`, `sp_suaphienban.sql`, `sp_xoaphienban.sql` |
 | 2B | `database/triggers/business/trg_ctdh_muakem.sql`, `database/procedures/read/aggregate/sp_thongkebanchay.sql` |
 | 2C | `database/functions/fn1/fn_xephangkhachhang.sql`, `database/tests/run_all_tests.sql` |
 | 3A | `database/procedures/read/list/sp_danhsachphienban.sql` |
 | 3B | `database/functions/fn2/fn_sotienconphaihoan.sql` |
 
-Runner test chung của 2C gọi bộ test 1A đúng một lần, dùng cùng `ProjectRoot` và database:
+---
 
-```sql
-:r "$(ProjectRoot)\database\tests\run_1a_tests.sql"
-```
-
-Sau khi đủ các file, chạy `python tools/build_sql.py all` để sinh `database/run_all_standalone.sql`. Mở bản gộp trong SSMS, bật SQLCMD Mode và F5; không cần chỉnh đường dẫn. Tên database tích hợp mặc định: `CO2013_BTL2_Coffee_B2C`. Tool báo thiếu file nếu chưa đủ phần của nhóm. Không dùng bản gộp cũ sau khi thay đổi nguồn.
-
-Runner tích hợp cài trigger 2B trước seed, rồi đến các hàm/SP và test chung. Các test sửa dữ liệu cần rollback. Các file SQL dùng UTF-8 BOM; khi ghi dữ liệu từ phiên mới, áp dụng `database/schema/session_options.sql` (tùy chọn phiên cho filtered index).
-
-## Tài liệu
+## 7. Tài liệu & Kết quả kiểm thử
 
 - [Schema Contract](docs/btl2/contracts/schema-contract.md): tên cột, kiểu, khóa, trạng thái và lưu ý tích hợp.
-- [Báo cáo 1A](docs/btl2/report-final/phan-1a.md): lược đồ, dữ liệu mẫu, SC01–SC21, trigger, mã lỗi, demo và phần còn phụ thuộc nhóm.
-- [Đóng góp 1A](docs/btl2/contributions/1a.md).
-- [Log kiểm thử](docs/btl2/test-results-1a.txt).
+- [API Contract](docs/btl2/contracts/api-contract.md): đặc tả các endpoint Backend.
+- [Báo cáo 1A](docs/btl2/report-final/phan-1a.md): lược đồ, dữ liệu mẫu, SC01–SC21, trigger, mã lỗi, demo và phạm vi bảo đảm.
+- [Đóng góp 1A](docs/btl2/contributions/1a.md) | [Log kiểm thử 1A](docs/btl2/test-results-1a.txt).
+- [Hướng dẫn Backend chi tiết](backend/README.md).
 
-## Kết quả kiểm thử
-
-Bộ kiểm thử đã chạy trên SQL Server 2025 ngày 28/11/2026 lúc 21:55 (UTC+7): DDL00–34, SEED01–13, CT01–08, DH01–05 và SEM1–13 đều PASS, tổng cộng 74 mục. Hai cảnh báo NULL không làm dừng test. Log lưu lần thực thi với tên database khi kiểm thử; logic SQL hiện tại không đổi, tên database mặc định đã được chuẩn hóa. Chưa chạy lại gói bàn giao hoặc demo SQL; test tích hợp thực hiện khi đủ phần của nhóm. Phạm vi bảo đảm SC01–SC21 được mô tả trong báo cáo.
+Bộ kiểm thử 1A đã chạy trên SQL Server 2025 ngày 28/11/2026 lúc 21:55 (UTC+7): DDL00–34, SEED01–13, CT01–08, DH01–05 và SEM1–13 đều PASS, tổng cộng 74 mục.

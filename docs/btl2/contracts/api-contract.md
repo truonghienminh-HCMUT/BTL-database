@@ -227,6 +227,8 @@ type DiaChi = DiaChiNhap & { MaDiaChi: Ma };
 
 FE dùng cùng origin và gửi cookie phiên trong yêu cầu. Trước yêu cầu ghi đầu tiên, gọi `GET /auth/csrf`, gửi token qua header `X-CSRF-Token` trên `POST`, `PUT`, `PATCH`, `DELETE`, kể cả đăng ký/đăng nhập. Sau đăng nhập thay bằng `CsrfToken` mới trong phản hồi. Token có thể giữ trong bộ nhớ FE và lấy lại sau khi reload. BE dùng cookie phiên `HttpOnly`, `SameSite=Lax`, `Secure` trên HTTPS. Giới hạn độ dài trường nghiệp vụ lấy theo [lược đồ](schema-contract.md). Mật khẩu tối thiểu 8, tối đa 72 byte UTF-8 và được BE băm khi lưu.
 
+**Luồng màn hình đăng nhập.** FE gọi `GET /auth/csrf`, rồi gửi `POST /auth/dang-nhap` với `{ "TenDangNhap": "demo_nd001", "MatKhau": "<mật khẩu demo>" }` và header `X-CSRF-Token`. Nếu thành công, dùng `NguoiDung.VaiTro` trong phản hồi để mở màn hình khách hoặc QTV, và dùng `CsrfToken` mới cho các thao tác ghi. Người có cả hai vai trò có thể vào cả hai khu vực. Khi tải lại trang, gọi `GET /me` để khôi phục hồ sơ và lấy lại CSRF trước lần ghi tiếp theo. Nếu đăng nhập trả `401` hoặc `403`, hiện `thongBao` cạnh biểu mẫu. Nếu API yêu cầu phiên trả `401`, đưa khách về màn hình đăng nhập và giữ đường dẫn nội bộ đang mở. Khi đăng xuất thành công, xóa hồ sơ và token khỏi bộ nhớ FE. Cookie phiên do trình duyệt quản lý.
+
 ### 9.3. Giỏ hàng, báo giá, đặt và xem đơn
 
 ```ts

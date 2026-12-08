@@ -1,0 +1,224 @@
+const express = require('express');
+const { guard } = require('./auth');
+const { fail, route, str, integer, oneOf, id, day, time, now, paging, page, offset, query, rows, row, transaction } = require('./common');
+const router = express.Router(), admin = guard('QuanTriVien'), customer = guard('KhachHang');
+const active = ['Hoạt động','Ngừng hoạt động'];
+const categories = 'MaDanhMuc,TenDanhMuc,MaDanhMucCha,MoTa';
+const productFields = `s.MaSanPham,s.TenSanPham,s.MoTa,s.MaDanhMuc,s.TrangThaiKinhDoanh,
+   CASE WHEN t.MaSanPham IS NULL THEN N'Đồ uống' ELSE N'Topping' END LoaiSanPham,
+   v.HinhThucPhucVu,v.ThoiGianChuanBi`;
+const productFrom = `FROM dbo.SAN_PHAM s LEFT JOIN dbo.TOPPING t ON t.MaSanPham=s.MaSanPham
+    LEFT JOIN dbo.DO_UONG_PHA_CHE v ON v.MaSanPham=s.MaSanPham`;
+const reviews = 'MaDanhGia,MaDonHang,STTDong,MaSanPham,SoSao,NoiDung,ThoiDiemTao,TrangThai';
+const reviewFrom = `FROM (SELECT r.MaDanhGia,r.MaDonHang,r.STTDong,r.SoSao,r.NoiDung,r.ThoiDiemTao,r.TrangThai,p.MaSanPham
+  FROM dbo.DANH_GIA r JOIN dbo.CHI_TIET_DON_HANG c ON c.MaDonHang=r.MaDonHang AND c.STTDong=r.STTDong
+  JOIN dbo.PHIEN_BAN_SAN_PHAM p ON p.MaPhienBan=c.MaPhienBan) r`;
+const discountFields = 'MaDinhDanh,ChuoiMaSuDung,TenChuongTrinh,ThoiDiemBatDau,ThoiDiemKetThuc,TrangThai,LoaiGiam,GiaTriGiam,MucGiamToiDa,GiaTriDonToiThieu,GioiHanLuotDung';
+function optional(query, key, max = 20) { return query[key] === undefined ? null : str(query[key], max); }
+async function list(tx, p, fields, from, where, order, params = {}, prefix = '') {
+    return page(await query(tx, `${prefix} SELECT COUNT(*) Total ${from} WHERE ${where};
+       ${prefix} SELECT ${fields} ${from} WHERE ${where} ORDER BY ${order} ${offset};`, { ...p, ...params }), p);
+}
+function array(value, max, validate) {
+    if (!Array.isArray(value) || value.length > max) fail(57000);
+    const result = value.map(validate);
+    if (new Set(result.map(v => v.toLowerCase())).size !== result.length) fail(57000, 'Danh sách chứa dữ liệu trùng.');
+    return result;
+}
+async function images(tx, ma) {
+    return (await rows(tx, 'SELECT URLHinhAnh FROM dbo.HINH_ANH_SAN_PHAM WHERE MaSanPham=@ma ORDER BY URLHinhAnh', { ma }))
+        .map(x => x.URLHinhAnh);
+}
+async function publicProduct(tx, product) {
+    const { MaSanPham,TenSanPham,MoTa,MaDanhMuc,LoaiSanPham } = product;
+    const PhienBan = await rows(tx, `SELECT MaPhienBan,TenPhienBan,GiaBanHienTai,TrangThaiKhaDung,DungTichMl,KhoiLuongG
+        FROM dbo.PHIEN_BAN_SAN_PHAM WHERE MaSanPham=@ma ORDER BY TenPhienBan,MaPhienBan`, { ma: MaSanPham });
+    return { MaSanPham,TenSanPham,MoTa,MaDanhMuc,LoaiSanPham,HinhAnh: await images(tx, MaSanPham),PhienBan };
+}
+async function adminProduct(tx, product) {
+    const { HinhThucPhucVu, ThoiGianChuanBi, ...base } = product;
+    return { ...base, ...(base.LoaiSanPham === 'Đồ uống' ? { HinhThucPhucVu, ThoiGianChuanBi } : {}),
+        HinhAnh: await images(tx, base.MaSanPham) };
+}
+router.get('/danh-muc', route(async (req, res) => res.json(await rows(null, `SELECT ${categories}
+    FROM dbo.DANH_MUC ORDER BY TenDanhMuc,MaDanhMuc`))));
+router.get('/thuc-don', route(async (req, res) => {
+    const dm = optional(req.query, 'MaDanhMuc'), kw = optional(req.query, 'TuKhoa', 120) ?? '';
+    const type = req.query.LoaiSanPham === undefined ? null : oneOf(req.query.LoaiSanPham, ['Đồ uống','Topping']);
+    const p = paging(req.query);
+    const result = await transaction(async tx => {
+        const items = await list(tx, p, productFields, productFrom,
+            `s.TrangThaiKinhDoanh=N'Đang kinh doanh' AND (@dm IS NULL OR s.MaDanhMuc IN (SELECT MaDanhMuc FROM subtree))
+             AND (@type IS NULL OR @type=CASE WHEN t.MaSanPham IS NULL THEN N'Đồ uống' ELSE N'Topping' END)
+             AND (CHARINDEX(@kw,s.TenSanPham)>0 OR EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM b
+                WHERE b.MaSanPham=s.MaSanPham AND CHARINDEX(@kw,b.TenPhienBan)>0))`,
+            's.TenSanPham,s.MaSanPham', { dm, kw, type }, `;WITH subtree AS
+                (SELECT MaDanhMuc FROM dbo.DANH_MUC WHERE MaDanhMuc=@dm UNION ALL
+                 SELECT c.MaDanhMuc FROM dbo.DANH_MUC c JOIN subtree x ON c.MaDanhMucCha=x.MaDanhMuc)`);
+        for (const [i, mon] of items.DanhSach.entries()) items.DanhSach[i] = await publicProduct(tx, mon);
+        return items;
+    });
+    res.json(result);
+}));
+router.get('/san-pham/:ma', route(async (req, res) => {
+    const ma = str(req.params.ma, 20);
+    res.json(await transaction(async tx => {
+        const product = await row(tx, `SELECT ${productFields} ${productFrom} WHERE s.MaSanPham=@ma AND s.TrangThaiKinhDoanh=N'Đang kinh doanh'`, { ma });
+        if (!product) fail(57005);
+        return publicProduct(tx, product);
+    }));
+}));
+router.get('/san-pham/:ma/danh-gia', route(async (req, res) => {
+    const ma = str(req.params.ma, 20), p = paging(req.query);
+    if (!(await row(null, "SELECT MaSanPham FROM dbo.SAN_PHAM WHERE MaSanPham=@ma AND TrangThaiKinhDoanh=N'Đang kinh doanh'", { ma }))) fail(57005);
+    const result = await list(null, p, 'MaDanhGia,SoSao,NoiDung,ThoiDiemTao', reviewFrom,
+        "MaSanPham=@ma AND TrangThai=N'Hiển thị'", 'ThoiDiemTao DESC,MaDanhGia DESC', { ma });
+    result.DanhSach = result.DanhSach.map(x => ({ ...x, ThoiDiemTao: time(x.ThoiDiemTao) }));
+    res.json(result);
+}));
+router.post('/don-hang/:d/danh-gia', customer, route(async (req, res) => {
+    const d = str(req.params.d, 20), seq = integer(req.body?.STTDong), stars = integer(req.body?.SoSao, 1, 5);
+    const note = str(req.body?.NoiDung ?? null, 1000, true), ma = id('DG'), u = req.user.MaNguoiDung;
+    const rec = await transaction(async tx => {
+        const item = await row(tx, `SELECT d.TrangThaiHienTai FROM dbo.DON_HANG d
+          JOIN dbo.CHI_TIET_DON_HANG c ON c.MaDonHang=d.MaDonHang AND c.STTDong=@seq WHERE d.MaDonHang=@d AND d.MaKhachHang=@u`, { d, seq, u });
+        if (!item) fail(57005);
+        if (item.TrangThaiHienTai !== 'Hoàn tất') fail(57007);
+        await query(tx, `DECLARE @stamp datetime2(0)=${now};
+          SELECT @stamp=CASE WHEN ThoiDiemThayDoi>=@stamp THEN DATEADD(SECOND,1,ThoiDiemThayDoi) ELSE @stamp END
+          FROM dbo.LICH_SU_TRANG_THAI WHERE MaDonHang=@d AND TrangThaiSau=N'Hoàn tất';
+          INSERT dbo.DANH_GIA(MaDanhGia,MaDonHang,STTDong,SoSao,NoiDung,ThoiDiemTao,TrangThai,MaKhachHang)
+          VALUES(@ma,@d,@seq,@stars,@note,@stamp,N'Hiển thị',@u)`, { d, seq, stars, note, ma, u });
+        return row(tx, `SELECT ${reviews} ${reviewFrom} WHERE MaDanhGia=@ma`, { ma });
+    });
+    res.status(201).json({ ...rec, ThoiDiemTao: time(rec.ThoiDiemTao) });
+}));
+router.get('/admin/danh-gia', admin, route(async (req, res) => {
+    const st = req.query.TrangThai === undefined ? null : oneOf(req.query.TrangThai, ['Hiển thị','Bị ẩn']);
+    const result = await list(null, paging(req.query), reviews, reviewFrom,
+        '(@ma IS NULL OR MaSanPham=@ma) AND (@st IS NULL OR TrangThai=@st)',
+        'ThoiDiemTao DESC,MaDanhGia DESC', { ma: optional(req.query, 'MaSanPham'), st });
+    result.DanhSach = result.DanhSach.map(x => ({ ...x, ThoiDiemTao: time(x.ThoiDiemTao) }));
+    res.json(result);
+}));
+router.patch('/admin/danh-gia/:ma', admin, route(async (req, res) => {
+    const ma = str(req.params.ma, 20), st = oneOf(req.body?.TrangThai, ['Hiển thị','Bị ẩn']);
+    const rec = await transaction(async tx => {
+        if (!(await query(tx, 'UPDATE dbo.DANH_GIA SET TrangThai=@st WHERE MaDanhGia=@ma', { st, ma })).rowsAffected[0]) fail(57005);
+        return row(tx, `SELECT ${reviews} ${reviewFrom} WHERE MaDanhGia=@ma`, { ma });
+    });
+    res.json({ ...rec, ThoiDiemTao: time(rec.ThoiDiemTao) });
+}));
+async function saveCategory(tx, b, ma, creating) {
+    const st = { ma, name: str(b.TenDanhMuc,120), note: str(b.MoTa ?? null,500,true), parent: str(b.MaDanhMucCha,20,true) };
+    if (st.parent?.toUpperCase() === ma.toUpperCase()) fail(57009);
+    if (st.parent && await row(tx, `;WITH parents AS (
+         SELECT MaDanhMuc,MaDanhMucCha FROM dbo.DANH_MUC WHERE MaDanhMuc=@parent UNION ALL
+         SELECT c.MaDanhMuc,c.MaDanhMucCha FROM dbo.DANH_MUC c JOIN parents p ON c.MaDanhMuc=p.MaDanhMucCha
+       ) SELECT MaDanhMuc FROM parents WHERE MaDanhMuc=@ma`, st)) fail(57009);
+    return save(tx, creating, 'DANH_MUC', 'MaDanhMuc', { MaDanhMuc: ma, TenDanhMuc: st.name, MoTa: st.note, MaDanhMucCha: st.parent }, categories);
+}
+async function save(tx, creating, table, key, fields, select) {
+    const keys = Object.keys(fields);
+    const result = await query(tx, creating ? `INSERT dbo.${table}(${keys}) VALUES(${keys.map(k=>'@'+k)})`
+        : `UPDATE dbo.${table} SET ${keys.filter(k=>k!==key).map(k=>k+'=@'+k)} WHERE ${key}=@${key}`, fields);
+    if (!result.rowsAffected[0]) fail(57005);
+    if (select) return row(tx, `SELECT ${select} FROM dbo.${table} WHERE ${key}=@key`, { key: fields[key] });
+}
+async function saveProduct(tx, b, ma, creating) {
+    const type = oneOf(b.LoaiSanPham, ['Đồ uống','Topping']);
+    const photos = array(b.HinhAnh, 30, value => str(value,400));
+    for (const photo of photos) {
+        let protocol;
+        try { protocol = new URL(photo).protocol; } catch { fail(57000); }
+        if (!['http:', 'https:'].includes(protocol)) fail(57000);
+    }
+    const past = creating ? null : await row(tx, `SELECT ${productFields} ${productFrom} WHERE s.MaSanPham=@ma`, { ma });
+    if (!creating && !past) fail(57005);
+    const changing = past && past.LoaiSanPham !== type;
+    if (changing && await row(tx, 'SELECT TOP (1) MaPhienBan FROM dbo.PHIEN_BAN_SAN_PHAM WHERE MaSanPham=@ma', { ma })) fail(57009);
+    await save(tx, creating, 'SAN_PHAM', 'MaSanPham', {
+        MaSanPham: ma, TenSanPham: str(b.TenSanPham,120), MoTa: str(b.MoTa ?? null,500,true),
+        MaDanhMuc: str(b.MaDanhMuc,20), TrangThaiKinhDoanh: oneOf(b.TrangThaiKinhDoanh,['Đang kinh doanh','Ngừng kinh doanh'])
+    });
+    if (changing) await query(tx, `DELETE dbo.${type === 'Topping' ? 'DO_UONG_PHA_CHE' : 'TOPPING'} WHERE MaSanPham=@ma`, { ma });
+    if (type === 'Đồ uống') {
+        await save(tx, creating || changing, 'DO_UONG_PHA_CHE', 'MaSanPham',
+            { MaSanPham: ma, HinhThucPhucVu: str(b.HinhThucPhucVu,50), ThoiGianChuanBi: integer(b.ThoiGianChuanBi,0,32767) });
+    } else if (creating || changing) await query(tx, 'INSERT dbo.TOPPING(MaSanPham) VALUES(@ma)', { ma });
+    await query(tx, `DELETE dbo.HINH_ANH_SAN_PHAM WHERE MaSanPham=@ma;
+        INSERT dbo.HINH_ANH_SAN_PHAM(MaSanPham,URLHinhAnh) SELECT @ma,value FROM OPENJSON(@json)`,
+    { ma, json: JSON.stringify(photos) });
+    return adminProduct(tx, await row(tx, `SELECT ${productFields} ${productFrom} WHERE s.MaSanPham=@ma`, { ma }));
+}
+function localSqlTime(value) {
+    const s = str(value, 40);
+    if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/.test(s)) fail(57000);
+    day(s.slice(0,10));
+    const d = new Date(s);
+    if (!Number.isFinite(+d)) fail(57000);
+    return new Date(+d + 25200000);
+}
+async function discountOut(tx, rec) {
+    const items = await rows(tx, 'SELECT MaSanPham FROM dbo.AP_DUNG_MA_GIAM_GIA WHERE MaDinhDanh=@ma ORDER BY MaSanPham', { ma: rec.MaDinhDanh });
+    return { ...rec, ThoiDiemBatDau: time(rec.ThoiDiemBatDau), ThoiDiemKetThuc: time(rec.ThoiDiemKetThuc),
+        MaSanPhamApDung: items.map(x => x.MaSanPham) };
+}
+async function saveDiscount(tx, b, ma, creating) {
+    const start = localSqlTime(b.ThoiDiemBatDau), end = localSqlTime(b.ThoiDiemKetThuc);
+    if (start >= end) fail(57000);
+    const prod = array(b.MaSanPhamApDung,100, v => str(v,20));
+    if (!prod.length) fail(57000);
+    const type = oneOf(b.LoaiGiam,['Số tiền','Phần trăm']);
+    const value = b.GiaTriGiam, cap = b.MucGiamToiDa;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 ||
+        (type === 'Phần trăm' && (value > 100 || Math.abs(value * 100 - Math.round(value * 100)) > 1e-8)) ||
+        (type === 'Số tiền' && (!Number.isSafeInteger(value) || cap !== null))) fail(57000);
+    const result = await save(tx, creating, 'MA_GIAM_GIA', 'MaDinhDanh', {
+        MaDinhDanh: ma, ChuoiMaSuDung: str(b.ChuoiMaSuDung,32), TenChuongTrinh: str(b.TenChuongTrinh,120),
+        ThoiDiemBatDau: start, ThoiDiemKetThuc: end, TrangThai: oneOf(b.TrangThai,active), LoaiGiam: type,
+        GiaTriGiam: value, MucGiamToiDa: type === 'Phần trăm' ? integer(cap,1,Number.MAX_SAFE_INTEGER) : null,
+        GiaTriDonToiThieu: integer(b.GiaTriDonToiThieu,0,Number.MAX_SAFE_INTEGER), GioiHanLuotDung: integer(b.GioiHanLuotDung)
+    }, discountFields);
+    await query(tx, `DELETE dbo.AP_DUNG_MA_GIAM_GIA WHERE MaDinhDanh=@ma;
+         INSERT dbo.AP_DUNG_MA_GIAM_GIA(MaDinhDanh,MaSanPham) SELECT @ma,value FROM OPENJSON(@json)`,
+    { ma, json: JSON.stringify(prod) });
+    return discountOut(tx, result);
+}
+async function shippingOut(tx, rec) {
+    const phones = await rows(tx, 'SELECT SoDienThoai FROM dbo.SDT_DON_VI_GIAO_HANG WHERE MaDonVi=@ma ORDER BY SoDienThoai', { ma: rec.MaDonVi });
+    return { ...rec, SoDienThoai: phones.map(x => x.SoDienThoai) };
+}
+const shippingFields = 'MaDonVi,TenDonVi,Email,TrangThai';
+async function saveShipping(tx, b, ma, creating) {
+    const phones = array(b.SoDienThoai,30, v => str(v,20));
+    const result = await save(tx, creating, 'DON_VI_GIAO_HANG', 'MaDonVi',
+        { MaDonVi: ma, TenDonVi: str(b.TenDonVi,120), Email: str(b.Email ?? null,254,true), TrangThai: oneOf(b.TrangThai,active) },
+        shippingFields);
+    await query(tx, `DELETE dbo.SDT_DON_VI_GIAO_HANG WHERE MaDonVi=@ma;
+        INSERT dbo.SDT_DON_VI_GIAO_HANG(MaDonVi,SoDienThoai) SELECT @ma,value FROM OPENJSON(@json)`,
+    { ma, json: JSON.stringify(phones) });
+    return shippingOut(tx, result);
+}
+for (const r of [
+    { path:'danh-muc', pre:'DM', write:saveCategory, fields:categories, from:'FROM dbo.DANH_MUC', by:'TenDanhMuc,MaDanhMuc' },
+    { path:'san-pham', pre:'SP', write:saveProduct, fields:productFields, from:productFrom, by:'s.TenSanPham,s.MaSanPham', out:adminProduct },
+    { path:'ma-giam-gia', pre:'GG', write:saveDiscount, fields:discountFields, from:'FROM dbo.MA_GIAM_GIA', by:'TenChuongTrinh,MaDinhDanh', out:discountOut },
+    { path:'don-vi-giao-hang', pre:'DV', write:saveShipping, fields:shippingFields, from:'FROM dbo.DON_VI_GIAO_HANG', by:'TenDonVi,MaDonVi', out:shippingOut, status:true }
+]) {
+    const path = '/admin/' + r.path;
+    router.get(path, admin, route(async (req,res) => {
+        const st = r.status && req.query.TrangThai !== undefined ? oneOf(req.query.TrangThai,active) : null;
+        res.json(await transaction(async tx => {
+            const result = await list(tx, paging(req.query), r.fields, r.from,
+                r.status ? '(@st IS NULL OR TrangThai=@st)' : '1=1', r.by, { st });
+            if (r.out) for (const [i, item] of result.DanhSach.entries()) result.DanhSach[i] = await r.out(tx, item);
+            return result;
+        }));
+    }));
+    for (const method of ['post','put']) router[method](path + (method === 'put' ? '/:ma' : ''), admin, route(async (req,res) => {
+        const creating = method === 'post', ma = creating ? id(r.pre) : str(req.params.ma,20);
+        res.status(creating ? 201 : 200).json(await transaction(tx => r.write(tx, req.body ?? {}, ma, creating)));
+    }));
+}
+module.exports = router;
