@@ -3884,6 +3884,8 @@ GO
 
 -- BEGIN database/schema/extend_storefront.sql
 -- Run in the application database. Safe to apply again.
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
 SET XACT_ABORT ON;
 BEGIN TRANSACTION;
 IF COL_LENGTH(N'dbo.DON_HANG', N'HinhThucNhan') IS NULL
@@ -3923,6 +3925,9 @@ BEGIN
     );
 END;
 
+IF COL_LENGTH(N'dbo.DON_HANG', N'YeuCauHoanTienLuc') IS NULL
+    ALTER TABLE dbo.DON_HANG ADD YeuCauHoanTienLuc DATETIME2(0) NULL, LyDoYeuCauHoanTien NVARCHAR(250) NULL;
+
 IF NOT EXISTS (SELECT 1 FROM dbo.NGUOI_DUNG WHERE MaNguoiDung=N'ND_KHACH_LE')
     INSERT dbo.NGUOI_DUNG(MaNguoiDung,Ho,TenGoi,SoDienThoai) VALUES(N'ND_KHACH_LE',N'Khách',N'lẻ',N'');
 IF NOT EXISTS (SELECT 1 FROM dbo.KHACH_HANG WHERE MaNguoiDung=N'ND_KHACH_LE')
@@ -3939,7 +3944,7 @@ BEGIN
         SELECT 1 FROM inserted AS i JOIN dbo.DON_HANG AS d ON d.MaDonHang=i.MaDonHang
         WHERE (d.HinhThucNhan=N'Tại quán' AND (i.TrangThaiTruoc=N'Đang giao' OR i.TrangThaiSau=N'Đang giao'))
            OR (d.HinhThucNhan=N'Giao hàng' AND i.TrangThaiTruoc=N'Đang chuẩn bị'
-               AND i.TrangThaiSau IN (N'Hoàn tất',N'Đã hủy'))
+               AND i.TrangThaiSau=N'Hoàn tất')
     ) THROW 51604, N'Bước xử lý không phù hợp với hình thức nhận đơn.', 1;
 END;
 GO

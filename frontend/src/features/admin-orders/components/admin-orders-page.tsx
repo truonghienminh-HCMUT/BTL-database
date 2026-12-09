@@ -181,17 +181,26 @@ export function AdminOrdersPage() {
                     <TableCell>{order.HinhThucNhan}</TableCell>
                     <TableCell>{order.PhuongThucTT}</TableCell>
                     <TableCell>
-                      <Badge
-                        variant={
-                          order.TrangThaiHienTai === 'Đã hủy'
-                            ? 'destructive'
-                            : order.TrangThaiHienTai === 'Hoàn tất'
-                              ? 'default'
-                              : 'secondary'
-                        }
-                      >
-                        {order.TrangThaiHienTai}
-                      </Badge>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          variant={
+                            order.TrangThaiHienTai === 'Đã hủy'
+                              ? 'destructive'
+                              : order.TrangThaiHienTai === 'Hoàn tất'
+                                ? 'default'
+                                : 'secondary'
+                          }
+                        >
+                          {order.TrangThaiHienTai}
+                        </Badge>
+                        {order.TrangThaiHoanTien === 'Thành công' ? (
+                          <Badge variant="outline">Đã hoàn tiền</Badge>
+                        ) : order.TrangThaiHoanTien === 'Đang chờ' ? (
+                          <Badge variant="secondary">Chờ hoàn tiền</Badge>
+                        ) : order.YeuCauHoanTienLuc && order.TrangThaiHienTai !== 'Hoàn tất' ? (
+                          <Badge variant="destructive">Yêu cầu hoàn tiền</Badge>
+                        ) : null}
+                      </div>
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {formatVnd(order.TienMonSauGiam)}

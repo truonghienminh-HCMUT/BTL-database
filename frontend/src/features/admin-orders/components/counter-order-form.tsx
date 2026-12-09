@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, Plus, Search, Trash2 } from 'lucide-react';
+import { ChevronDown, Plus, Search, Tag, Trash2, X } from 'lucide-react';
 import { useDeferredValue, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
@@ -9,7 +9,8 @@ import { Input } from '../../../components/ui/input';
 import { formatVnd, randomHex } from '../../../lib/api-client';
 import type { Mon } from '../../../types/storefront.types';
 import { getPublicCategories, getPublicMenu } from '../../storefront/api/storefront-api';
-import { type CounterCustomer, createCounterOrder, findCounterCustomers } from '../api/admin-orders-api';
+import { useVouchers } from '../../vouchers/voucher-api';
+import { createCounterOrder } from '../api/admin-orders-api';
 
 type MenuOption = { id: string; title: string; variantName: string; price: number; isDrink: boolean };
 type ToppingLine = MenuOption & { portions: number };
@@ -54,16 +55,16 @@ export function CounterOrderForm() {
   const [keyword, setKeyword] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [page, setPage] = useState(1);
-  const [customerKeyword, setCustomerKeyword] = useState('');
-  const [customer, setCustomer] = useState<CounterCustomer | null>(null);
+  const [customerName, setCustomerName] = useState('');
+  const [voucherCode, setVoucherCode] = useState('');
   const [pagerNumber, setPagerNumber] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const [lines, setLines] = useState<OrderLine[]>([]);
   const productSearch = useDeferredValue(keyword.trim());
-  const memberSearch = useDeferredValue(customerKeyword.trim());
   const showMenu = Boolean(categoryId || productSearch);
 
   const categories = useQuery({ queryKey: ['public-categories'], queryFn: getPublicCategories });
+  const vouchers = useVouchers();
   const menu = useQuery({
     queryKey: ['counter-menu', categoryId, productSearch, page],
     queryFn: () => getPublicMenu({
@@ -79,15 +80,11 @@ export function CounterOrderForm() {
     queryFn: getCounterToppings,
     enabled: lines.some((line) => line.isDrink),
   });
-  const members = useQuery({
-    queryKey: ['counter-customers', memberSearch],
-    queryFn: () => findCounterCustomers(memberSearch),
-    enabled: memberSearch.length >= 2 && !customer,
-  });
   const order = useMutation({
     mutationFn: () => createCounterOrder({
       MaYeuCau: requestId,
-      MaKhachHang: customer?.MaNguoiDung,
+      TenKhachHang: customerName.trim() || null,
+      ChuoiMaSuDung: voucherCode.trim() || null,
       ViTriTaiQuan: pagerNumber === null ? null : `Thẻ rung ${pagerNumber}`,
       GhiChuChung: note.trim() || null,
       DanhSach: lines.map((line) => ({
@@ -107,9 +104,23 @@ export function CounterOrderForm() {
   });
 
   const productRows = menu.data?.DanhSach ?? [];
+  const activeVouchers = vouchers.data?.DanhSach ?? [];
   const rootCategories = categories.data?.filter((category) => category.MaDanhMucCha === null) ?? [];
   const totalPages = Math.max(1, Math.ceil((menu.data?.TongSo ?? 0) / pageSize));
   const total = lines.reduce((sum, line) => sum + lineTotal(line), 0);
+  const normalizedVoucher = voucherCode.trim().toLowerCase();
+  const matchedVoucher = normalizedVoucher
+    ? activeVouchers.find((item) => item.ChuoiMaSuDung.toLowerCase() === normalizedVoucher) ?? null
+    : null;
+  const estimatedDiscount = matchedVoucher && total >= matchedVoucher.GiaTriDonToiThieu
+    ? matchedVoucher.LoaiGiam === 'Số tiền'
+      ? Math.min(matchedVoucher.GiaTriGiam, total)
+      : Math.min(
+        matchedVoucher.MucGiamToiDa ?? total,
+        Math.round((total * matchedVoucher.GiaTriGiam) / 100),
+      )
+    : 0;
+  const payableTotal = Math.max(0, total - estimatedDiscount);
   const isValidQuantity = (value: number) => Number.isInteger(value) && value > 0 && value <= maxQuantity;
   const quantitiesValid = lines.every((line) => isValidQuantity(line.quantity) &&
     line.toppings.every((topping) => isValidQuantity(topping.portions) &&
@@ -227,21 +238,11 @@ export function CounterOrderForm() {
             <legend className="mb-3 text-base font-semibold">Phiếu gọi món</legend>
             <div className="min-w-0 space-y-2">
               <label className="block space-y-1 text-sm">
-                <span>Khách hàng</span>
-                <Input value={customer ? `${customer.Ho} ${customer.TenGoi}` : customerKeyword}
-                  placeholder="Khách lẻ hoặc tìm theo tên, SĐT" maxLength={120} readOnly={Boolean(customer)}
-                  onChange={(event) => setCustomerKeyword(event.target.value)} />
+                <span>Tên khách hàng (không bắt buộc)</span>
+                <Input value={customerName}
+                  placeholder="Nhập tên khách hoặc để trống (Khách lẻ)" maxLength={120}
+                  onChange={(event) => setCustomerName(event.target.value)} />
               </label>
-              {customer && <Button type="button" variant="ghost" size="sm" onClick={() => { setCustomer(null); setCustomerKeyword(''); }}>Đổi về khách lẻ</Button>}
-              {!customer && memberSearch.length >= 2 && (
-                <select className={selectClass} aria-label="Chọn khách hàng" value=""
-                  onChange={(event) => setCustomer(members.data?.find((item) => item.MaNguoiDung === event.target.value) ?? null)}>
-                  <option value="">{members.isFetching ? 'Đang tìm…' : members.data?.length ? 'Chọn tài khoản khách' : 'Không tìm thấy khách'}</option>
-                  {members.data?.map((item) => <option key={item.MaNguoiDung} value={item.MaNguoiDung}>
-                    {item.Ho} {item.TenGoi} ({item.SoDienThoai})
-                  </option>)}
-                </select>
-              )}
             </div>
 
             <fieldset className="min-w-0 space-y-2">
@@ -314,15 +315,55 @@ export function CounterOrderForm() {
               ))}
             </ul>
             {lines.length >= maxLines && <p className="text-xs text-[var(--text-secondary)]">Mỗi đơn có tối đa {maxLines} dòng món.</p>}
+            <div className="space-y-2">
+              <label className="block space-y-1 text-sm">
+                <span className="inline-flex items-center gap-1.5">
+                  <Tag size={14} aria-hidden="true" />
+                  Mã giảm giá (không bắt buộc)
+                </span>
+                <div className="flex items-center gap-2">
+                  <Input value={voucherCode} maxLength={32} placeholder="Nhập mã hoặc chọn voucher bên dưới"
+                    onChange={(event) => setVoucherCode(event.target.value)} />
+                  {voucherCode && (
+                    <Button type="button" size="icon" variant="ghost" aria-label="Xóa mã giảm giá"
+                      onClick={() => setVoucherCode('')}>
+                      <X size={16} aria-hidden="true" />
+                    </Button>
+                  )}
+                </div>
+              </label>
+              {activeVouchers.length > 0 && (
+                <select className={selectClass} aria-label="Chọn mã giảm giá đang hoạt động"
+                  value={matchedVoucher?.ChuoiMaSuDung ?? ''}
+                  onChange={(event) => setVoucherCode(event.target.value)}>
+                  <option value="">Chọn nhanh voucher đang hoạt động…</option>
+                  {activeVouchers.map((voucher) => (
+                    <option key={voucher.MaDinhDanh} value={voucher.ChuoiMaSuDung}>
+                      {voucher.ChuoiMaSuDung} — {voucher.LoaiGiam === 'Số tiền'
+                        ? `Giảm ${formatVnd(voucher.GiaTriGiam)}`
+                        : `Giảm ${voucher.GiaTriGiam}% (tối đa ${formatVnd(voucher.MucGiamToiDa ?? 0)})`}
+                      {voucher.GiaTriDonToiThieu > 0 ? ` · Đơn từ ${formatVnd(voucher.GiaTriDonToiThieu)}` : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {matchedVoucher && total < matchedVoucher.GiaTriDonToiThieu && (
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Mã {matchedVoucher.ChuoiMaSuDung} yêu cầu đơn tối thiểu {formatVnd(matchedVoucher.GiaTriDonToiThieu)}.
+                </p>
+              )}
+            </div>
             <label className="block space-y-1 text-sm">
               <span>Ghi chú đơn</span>
               <Input value={note} maxLength={250} onChange={(event) => setNote(event.target.value)} />
             </label>
-            <ErrorBanner message={order.error?.message ?? members.error?.message ?? toppings.error?.message} />
+            <ErrorBanner message={order.error?.message ?? toppings.error?.message} />
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-xs text-[var(--text-secondary)]">Tạm tính</p>
-                <p className="text-xl font-semibold tabular-nums">{formatVnd(total)}</p>
+              <div className="space-y-0.5">
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {estimatedDiscount > 0 ? `Tạm tính ${formatVnd(total)} · Giảm dự kiến -${formatVnd(estimatedDiscount)}` : 'Tạm tính'}
+                </p>
+                <p className="text-xl font-semibold tabular-nums">{formatVnd(payableTotal)}</p>
               </div>
               <Button type="submit" disabled={!canSubmit}>{order.isPending ? 'Đang tạo đơn…' : 'Tạo đơn tại quán'}</Button>
             </div>

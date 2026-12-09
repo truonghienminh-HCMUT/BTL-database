@@ -1,4 +1,4 @@
--- Cài nhanh hàm tính trước đơn hàng của 2C lên CSDL đã dựng (không cần bật SQLCMD Mode).
+﻿-- Cài nhanh hàm tính trước đơn hàng của 2C lên CSDL đã dựng (không cần bật SQLCMD Mode).
 -- Đồng thời gỡ hàm xếp hạng khách hàng cũ nếu còn tồn tại.
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;

@@ -23,6 +23,8 @@ export function findCounterCustomers(keyword: string): Promise<CounterCustomer[]
 export function createCounterOrder(payload: {
   MaYeuCau: string;
   MaKhachHang?: string;
+  TenKhachHang?: string | null;
+  ChuoiMaSuDung?: string | null;
   ViTriTaiQuan: string | null;
   GhiChuChung: string | null;
   DanhSach: DongGioNhap[];

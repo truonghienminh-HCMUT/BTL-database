@@ -42,6 +42,16 @@ export function cancelMyOrder(
   });
 }
 
+export function requestMyOrderRefund(
+  maDonHang: string,
+  lyDoYeuCauHoanTien: string,
+): Promise<ChiTietDon> {
+  return api.post(
+    `/ban-hang/don-hang/${encodeURIComponent(maDonHang)}/yeu-cau-hoan-tien`,
+    { LyDoYeuCauHoanTien: lyDoYeuCauHoanTien },
+  );
+}
+
 export function getMyOrderPayment(
   maDonHang: string,
 ): Promise<ThanhToanKhachResponse> {

@@ -1,4 +1,4 @@
--- Demo hàm dbo.fn_TinhTruocDonHang trên dữ liệu thử trong transaction (tự ROLLBACK).
+﻿-- Demo hàm dbo.fn_TinhTruocDonHang trên dữ liệu thử trong transaction (tự ROLLBACK).
 SET NOCOUNT ON;
 SET ANSI_NULLS ON;
 SET ANSI_PADDING ON;

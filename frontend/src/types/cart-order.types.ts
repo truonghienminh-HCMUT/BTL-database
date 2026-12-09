@@ -83,6 +83,9 @@ export interface DonTomTat extends TienDon {
   TrangThaiHienTai: TrangThaiDon;
   PhuongThucTT: PhuongThucTT | 'Tiền mặt';
   HinhThucNhan: 'Giao hàng' | 'Tại quán';
+  YeuCauHoanTienLuc?: string | null;
+  LyDoYeuCauHoanTien?: string | null;
+  TrangThaiHoanTien?: 'Đang chờ' | 'Thành công' | 'Thất bại' | null;
 }
 
 export interface BuocDon {
@@ -93,7 +96,11 @@ export interface BuocDon {
   GhiChu: string | null;
 }
 
-export type HanhDongKhach = 'HuyDon' | 'BatDauThanhToan' | 'ThuLaiThanhToan';
+export type HanhDongKhach =
+  | 'HuyDon'
+  | 'BatDauThanhToan'
+  | 'ThuLaiThanhToan'
+  | 'YeuCauHoanTien';
 
 export type HanhDongQTV =
   | 'XacNhanDon'

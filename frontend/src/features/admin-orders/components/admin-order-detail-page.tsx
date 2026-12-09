@@ -246,6 +246,44 @@ export function AdminOrderDetailPage() {
         code={activeError?.code}
       />
 
+      {order.YeuCauHoanTienLuc && (
+        <section className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-amber-500/50 bg-amber-50/70 p-4 text-sm dark:bg-amber-950/25">
+          <div className="space-y-1">
+            <p className="font-semibold">Khách hàng đã gửi yêu cầu hoàn tiền</p>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Thời điểm gửi: {formatDateTime(order.YeuCauHoanTienLuc)}
+            </p>
+            {order.LyDoYeuCauHoanTien && (
+              <p>Lý do khách gửi: <strong>{order.LyDoYeuCauHoanTien}</strong></p>
+            )}
+            <p className="text-xs text-[var(--text-secondary)]">
+              {transactions.some((tx) => tx.LoaiGiaoDich === 'Hoàn tiền' && tx.TrangThai === 'Thành công')
+                ? 'Đã hoàn tiền thành công cho đơn này.'
+                : transactions.some((tx) => tx.LoaiGiaoDich === 'Hoàn tiền' && tx.TrangThai === 'Đang chờ')
+                  ? 'Đã khởi tạo giao dịch hoàn tiền (đang chờ xác nhận kết quả trong bảng Lịch sử giao dịch).'
+                  : order.TrangThaiHienTai === 'Hoàn tất'
+                    ? 'Đơn đã được xác nhận hoàn tất nên không thể khởi tạo giao dịch hoàn tiền.'
+                    : order.TrangThaiHienTai !== 'Đã hủy'
+                      ? 'Chỉ quản trị viên mới có quyền khởi tạo giao dịch hoàn tiền trước khi xác nhận hoàn tất đơn. Bấm nút bên phải để hủy đơn và tạo giao dịch hoàn tiền.'
+                      : 'Đơn đã hủy và đang chờ quản trị viên khởi tạo giao dịch hoàn tiền.'}
+            </p>
+          </div>
+          {actions.has('TaoHoanTien') && (
+            <Button
+              size="sm"
+              disabled={refundMutation.isPending}
+              onClick={() => refundMutation.mutate()}
+            >
+              {refundMutation.isPending
+                ? 'Đang tạo...'
+                : order.TrangThaiHienTai === 'Đã hủy'
+                  ? 'Tạo giao dịch hoàn tiền'
+                  : 'Hủy đơn & tạo giao dịch hoàn tiền'}
+            </Button>
+          )}
+        </section>
+      )}
+
       <div className="flex flex-wrap gap-2">
         {actions.has('XacNhanDon') && (
           <Button
@@ -358,7 +396,9 @@ export function AdminOrderDetailPage() {
             disabled={refundMutation.isPending}
             onClick={() => refundMutation.mutate()}
           >
-            Tạo giao dịch hoàn tiền
+            {order.TrangThaiHienTai === 'Đã hủy'
+              ? 'Tạo giao dịch hoàn tiền'
+              : 'Hủy đơn & tạo giao dịch hoàn tiền'}
           </Button>
         )}
       </div>

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CreditCard, RefreshCw, Star, XCircle } from 'lucide-react';
+import { ArrowLeft, CreditCard, RefreshCw, RotateCcw, Star, XCircle } from 'lucide-react';
 import * as React from 'react';
 import { Link, useParams } from 'react-router-dom';
 
@@ -14,6 +14,7 @@ import {
   cancelMyOrder,
   getMyOrderDetail,
   getMyOrderPayment,
+  requestMyOrderRefund,
   startMyOrderPayment,
   submitOrderReview,
 } from '../api/orders-api';
@@ -25,6 +26,8 @@ export function MyOrderDetailPage() {
 
   const [showCancelBox, setShowCancelBox] = React.useState(false);
   const [lyDoHuy, setLyDoHuy] = React.useState('');
+  const [showRefundBox, setShowRefundBox] = React.useState(false);
+  const [lyDoHoanTien, setLyDoHoanTien] = React.useState('');
   const [reviewLine, setReviewLine] = React.useState<number | null>(null);
   const [soSao, setSoSao] = React.useState(5);
   const [noiDung, setNoiDung] = React.useState('');
@@ -87,6 +90,20 @@ export function MyOrderDetailPage() {
     },
   });
 
+  const refundRequestMutation = useMutation({
+    mutationFn: (reason: string) => requestMyOrderRefund(maDonHang, reason),
+    onSuccess: () => {
+      setShowRefundBox(false);
+      setLyDoHoanTien('');
+      refetchAll();
+    },
+    onError: (err) => {
+      if (err instanceof SqlApiError && Number(err.code) === 57007) {
+        refetchAll();
+      }
+    },
+  });
+
   const reviewMutation = useMutation({
     mutationFn: (payload: {
       STTDong: number;
@@ -116,6 +133,7 @@ export function MyOrderDetailPage() {
   const activeError =
     (cancelMutation.error instanceof SqlApiError ? cancelMutation.error : null) ??
     (payMutation.error instanceof SqlApiError ? payMutation.error : null) ??
+    (refundRequestMutation.error instanceof SqlApiError ? refundRequestMutation.error : null) ??
     (reviewMutation.error instanceof SqlApiError ? reviewMutation.error : null) ??
     (orderQuery.error instanceof SqlApiError ? orderQuery.error : null);
 
@@ -177,6 +195,7 @@ export function MyOrderDetailPage() {
           activeError?.message ??
           cancelMutation.error?.message ??
           payMutation.error?.message ??
+          refundRequestMutation.error?.message ??
           reviewMutation.error?.message
         }
         code={activeError?.code}
@@ -196,6 +215,17 @@ export function MyOrderDetailPage() {
           </Button>
         )}
 
+        {actions.has('YeuCauHoanTien') && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowRefundBox((v) => !v)}
+          >
+            <RotateCcw className="h-4 w-4" />
+            Yêu cầu hoàn tiền
+          </Button>
+        )}
+
         {actions.has('HuyDon') && (
           <Button
             variant="destructive"
@@ -207,6 +237,58 @@ export function MyOrderDetailPage() {
           </Button>
         )}
       </div>
+
+      {showRefundBox && (
+        <div className="space-y-3 rounded-lg border border-[var(--accent-primary)]/40 bg-[var(--bg-card)] p-4">
+          <p className="text-sm font-medium">Gửi yêu cầu hoàn tiền tới quản trị viên (bắt buộc nhập lý do)</p>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Yêu cầu sẽ được gửi để quản trị viên xem xét và khởi tạo giao dịch hoàn tiền (chỉ áp dụng trước khi đơn được xác nhận hoàn tất).
+          </p>
+          <Input
+            maxLength={250}
+            value={lyDoHoanTien}
+            onChange={(e) => setLyDoHoanTien(e.target.value)}
+            placeholder="Ví dụ: Đặt nhầm món, muốn hủy đơn và hoàn tiền..."
+          />
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowRefundBox(false)}
+            >
+              Đóng
+            </Button>
+            <Button
+              size="sm"
+              disabled={!lyDoHoanTien.trim() || refundRequestMutation.isPending}
+              onClick={() => refundRequestMutation.mutate(lyDoHoanTien.trim())}
+            >
+              {refundRequestMutation.isPending ? 'Đang gửi...' : 'Gửi yêu cầu hoàn tiền'}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {order.YeuCauHoanTienLuc && (
+        <section className="space-y-1.5 rounded-lg border border-amber-500/40 bg-amber-50/60 p-4 text-sm dark:bg-amber-950/20">
+          <p className="font-semibold">Đã gửi yêu cầu hoàn tiền</p>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Thời điểm gửi: {formatDateTime(order.YeuCauHoanTienLuc)}
+          </p>
+          {order.LyDoYeuCauHoanTien && (
+            <p>Lý do: {order.LyDoYeuCauHoanTien}</p>
+          )}
+          <p className="text-xs text-[var(--text-secondary)]">
+            {payment?.HoanTien?.TrangThai === 'Thành công'
+              ? 'Quản trị viên đã hoàn tất giao dịch hoàn tiền.'
+              : payment?.HoanTien?.TrangThai === 'Đang chờ'
+                ? 'Quản trị viên đã khởi tạo giao dịch hoàn tiền và đang chờ xác nhận.'
+                : order.TrangThaiHienTai === 'Hoàn tất'
+                  ? 'Đơn đã được xác nhận hoàn tất nên không thể hoàn tiền.'
+                  : 'Đang chờ quản trị viên xem xét và khởi tạo giao dịch hoàn tiền.'}
+          </p>
+        </section>
+      )}
 
       {showCancelBox && (
         <div className="space-y-3 rounded-lg border border-[var(--danger)]/40 bg-[var(--bg-card)] p-4">

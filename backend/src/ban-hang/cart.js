@@ -4,6 +4,7 @@ const { guard } = require('./auth');
 const { fail, route, str, integer, oneOf, token, id, time, now, query, row, rows, transaction } = require('./common');
 
 const { emitOrderEvent } = require('./order-events');
+const { activeVoucher } = require('./vouchers');
 const router = express.Router();
 const quoteKey = token();
 const methods = ['COD', 'Trực tuyến'];
@@ -152,11 +153,12 @@ function readQuote(proof, u, g) {
     return data;
 }
 const summaryFields = `MaDonHang,ThoiDiemDat,TrangThaiHienTai,HinhThucNhan,PhuongThucTT,TongTienHang,SoTienGiamGia,
-    TongTienHang-SoTienGiamGia AS TienMonSauGiam,PhiGiaoHang,TongTienPhaiTra`;
+    TongTienHang-SoTienGiamGia AS TienMonSauGiam,PhiGiaoHang,TongTienPhaiTra,YeuCauHoanTienLuc,LyDoYeuCauHoanTien`;
 function summary(rec) {
     const result = Object.fromEntries(['MaDonHang','ThoiDiemDat','TrangThaiHienTai','HinhThucNhan','PhuongThucTT','TongTienHang',
-        'SoTienGiamGia','TienMonSauGiam','PhiGiaoHang','TongTienPhaiTra'].map(k => [k, rec[k]]));
+        'SoTienGiamGia','TienMonSauGiam','PhiGiaoHang','TongTienPhaiTra','YeuCauHoanTienLuc','LyDoYeuCauHoanTien'].map(k => [k, rec[k]]));
     result.ThoiDiemDat = time(rec.ThoiDiemDat);
+    result.YeuCauHoanTienLuc = time(rec.YeuCauHoanTienLuc);
     return result;
 }
 async function saveOrder(tx, params) {
@@ -226,6 +228,8 @@ router.get('/admin/don-hang/tai-quan/khach-hang', admin, route(async (req, res) 
 router.post('/admin/don-hang/tai-quan', admin, route(async (req, res) => {
     const b = req.body ?? {}, actor = req.user.MaNguoiDung;
     const d = str(b.MaYeuCau, 18), u = str(b.MaKhachHang ?? walkIn, 20);
+    const customerName = str(b.TenKhachHang ?? null, 120, true);
+    const voucherCode = str(b.ChuoiMaSuDung ?? null, 32, true);
     const location = str(b.ViTriTaiQuan ?? null, 50, true), note = str(b.GhiChuChung ?? null, 250, true);
     if (!/^DH[A-F0-9]{16}$/.test(d) || !Array.isArray(b.DanhSach) || !b.DanhSach.length || b.DanhSach.length > 50
         || b.DanhSach.some(item => !item || typeof item !== 'object')) fail(57000);
@@ -237,19 +241,53 @@ router.post('/admin/don-hang/tai-quan', admin, route(async (req, res) => {
             if (prior.HinhThucNhan !== 'Tại quán' || prior.MaKhachHang !== u) fail(57008);
             return { status: 200, order: summary(prior) };
         }
-        const guest = await row(tx, `SELECT CONCAT(n.Ho,N' ',n.TenGoi) TenNguoiNhan,NULLIF(n.SoDienThoai,N'') SDTNhanHang
-            FROM dbo.KHACH_HANG k JOIN dbo.NGUOI_DUNG n ON n.MaNguoiDung=k.MaNguoiDung
-            WHERE k.MaNguoiDung=@u AND (@u=@walkIn OR EXISTS (SELECT 1 FROM dbo.TAI_KHOAN a
-                WHERE a.MaNguoiDung=@u AND a.TrangThai=N'Hoạt động'))`, { u, walkIn });
-        if (!guest) fail(57005, 'Không tìm thấy thành viên đang hoạt động.');
+        let guest;
+        if (u === walkIn) {
+            const walkInExists = await row(tx, 'SELECT MaNguoiDung FROM dbo.KHACH_HANG WHERE MaNguoiDung=@u', { u });
+            if (!walkInExists) fail(57010, 'Thiếu dữ liệu khách lẻ trong CSDL.');
+            guest = { TenNguoiNhan: customerName ?? 'Khách lẻ', SDTNhanHang: null };
+        } else {
+            guest = await row(tx, `SELECT CONCAT(n.Ho,N' ',n.TenGoi) TenNguoiNhan,NULLIF(n.SoDienThoai,N'') SDTNhanHang
+                FROM dbo.KHACH_HANG k JOIN dbo.NGUOI_DUNG n ON n.MaNguoiDung=k.MaNguoiDung
+                WHERE k.MaNguoiDung=@u AND EXISTS (SELECT 1 FROM dbo.TAI_KHOAN a
+                    WHERE a.MaNguoiDung=@u AND a.TrangThai=N'Hoạt động')`, { u });
+            if (!guest) fail(57005, 'Không tìm thấy thành viên đang hoạt động.');
+            if (customerName) guest.TenNguoiNhan = customerName;
+        }
 
         const g = id('GH');
         await query(tx, `INSERT dbo.GIO_HANG(MaGioHang,MaKhachHang,ThoiDiemTao,ThoiDiemCapNhat,TrangThai)
             VALUES(@g,@u,${now},${now},N'Đã chuyển thành đơn')`, { g, u });
         let seq = 1;
         for (const line of b.DanhSach) seq = await addCartLine(tx, g, seq, line);
+
+        let discountAmount = 0, discountId = null;
+        if (voucherCode) {
+            const cartItems = await rows(tx, `SELECT s.MaSanPham, CONVERT(decimal(19,0),p.GiaBanHienTai*c.SoLuong) AS ThanhTien
+                FROM dbo.CHI_TIET_GIO_HANG c
+                JOIN dbo.PHIEN_BAN_SAN_PHAM p ON p.MaPhienBan=c.MaPhienBan
+                JOIN dbo.SAN_PHAM s ON s.MaSanPham=p.MaSanPham
+                WHERE c.MaGioHang=@g`, { g });
+            const totalGoods = sum(cartItems);
+            if (!Number.isSafeInteger(totalGoods) || totalGoods <= 0) fail(57000);
+            const discount = await row(tx, `SELECT m.MaDinhDanh,
+                CASE WHEN m.LoaiGiam=N'Số tiền' THEN IIF(m.GiaTriGiam>@total,@total,m.GiaTriGiam)
+                  ELSE IIF(ROUND(CONVERT(decimal(19,0),@total)*m.GiaTriGiam/100,0)>m.MucGiamToiDa,
+                    m.MucGiamToiDa,ROUND(CONVERT(decimal(19,0),@total)*m.GiaTriGiam/100,0)) END AS Amount
+                FROM dbo.MA_GIAM_GIA m WITH (UPDLOCK,HOLDLOCK)
+                WHERE m.ChuoiMaSuDung=@code AND ${activeVoucher} AND @total>=m.GiaTriDonToiThieu
+                  AND NOT EXISTS (SELECT 1 FROM OPENJSON(@items) j WHERE NOT EXISTS
+                    (SELECT 1 FROM dbo.AP_DUNG_MA_GIAM_GIA a WHERE a.MaDinhDanh=m.MaDinhDanh AND a.MaSanPham=j.value))`,
+            { code: voucherCode, total: totalGoods, items: JSON.stringify(cartItems.map(item => item.MaSanPham)) });
+            if (!discount) fail(57001);
+            discountAmount = Number(discount.Amount);
+            discountId = discount.MaDinhDanh;
+            if (totalGoods - discountAmount <= 0) fail(57001, 'Mã giảm giá không thể giảm toàn bộ tiền đơn tại quán.');
+        }
+
         const rec = await saveOrder(tx, { ...guest, SoNhaViTri: null, Duong: null, PhuongXa: null, TinhThanhPho: null,
-            PhiGiaoHang: 0, SoTienGiamGia: 0, g, d, u, actor, note, location, discount: null, channel: 'Tại quán', method: 'Tiền mặt' });
+            PhiGiaoHang: 0, SoTienGiamGia: discountAmount, g, d, u, actor, note, location, discount: discountId,
+            channel: 'Tại quán', method: 'Tiền mặt' });
         if (rec.TongTienPhaiTra <= 0 || !Number.isSafeInteger(rec.TongTienPhaiTra)) fail(57000, 'Tổng tiền vượt giới hạn hoặc không hợp lệ.');
         return { status: 201, order: summary(rec) };
     });
