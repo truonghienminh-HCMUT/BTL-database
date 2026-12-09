@@ -1,7 +1,7 @@
-﻿import './menu-preview-page.css';
+import './menu-preview-page.css';
 
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, ChevronDown, Coffee, List } from 'lucide-react';
+import { ArrowRight, ChevronDown, List } from 'lucide-react';
 import * as React from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 
@@ -9,7 +9,7 @@ import { Button } from '../../../components/ui/button';
 import { ErrorBanner } from '../../../components/ui/error-banner';
 import { formatVnd } from '../../../lib/api-client';
 import { SqlApiError } from '../../../types/api';
-import type { DanhMucBanHang, LoaiSanPhamBanHang, Mon } from '../../../types/storefront.types';
+import type { DanhMucBanHang, LoaiSanPhamBanHang } from '../../../types/storefront.types';
 import { getPublicCategories, getPublicMenu } from '../api/storefront-api';
 import { ProductImage } from './product-image';
 import { StorefrontHero } from './storefront-hero';
@@ -58,10 +58,6 @@ function MenuPreviewContent({ keyword, clearKeyword }: { keyword: string; clearK
     queryKey: ['public-categories'],
     queryFn: getPublicCategories,
   });
-  const previewMenuQuery = useQuery({
-    queryKey: ['public-menu', '', '', '', 1],
-    queryFn: () => getPublicMenu({ Trang: 1, KichThuoc: pageSize }),
-  });
   const menuQuery = useQuery({
     queryKey: ['public-menu', keyword, selectedCategory, loaiSanPham, trang],
     queryFn: () =>
@@ -77,13 +73,6 @@ function MenuPreviewContent({ keyword, clearKeyword }: { keyword: string; clearK
   const categories = categoriesQuery.data ?? [];
   const categoryMap = new Map(categories.map((category) => [category.MaDanhMuc, category]));
   const rootCategories = categories.filter((category) => category.MaDanhMucCha === null);
-  const categoryPreviews = new Map<string, Mon>();
-  for (const product of previewMenuQuery.data?.DanhSach ?? []) {
-    const root = getRootCategory(product.MaDanhMuc, categoryMap);
-    if (root && product.HinhAnh.length && !categoryPreviews.has(root.MaDanhMuc)) {
-      categoryPreviews.set(root.MaDanhMuc, product);
-    }
-  }
   const items = menuQuery.data?.DanhSach ?? [];
   const tongSo = menuQuery.data?.TongSo ?? 0;
   const totalPages = Math.max(1, Math.ceil(tongSo / pageSize));
@@ -137,29 +126,20 @@ function MenuPreviewContent({ keyword, clearKeyword }: { keyword: string; clearK
           <ul className="coffee-category-list">
             <li>
               <button type="button" aria-pressed={!selectedCategory} onClick={() => openCategory('')}>
-                <span className="coffee-category-thumbnail"><List size={15} aria-hidden="true" /></span>
                 Tất cả món
               </button>
             </li>
-            {rootCategories.map((category) => {
-              const preview = categoryPreviews.get(category.MaDanhMuc);
-              return (
-                <li key={category.MaDanhMuc}>
-                  <button
-                    type="button"
-                    aria-pressed={selectedCategory === category.MaDanhMuc}
-                    onClick={() => openCategory(category.MaDanhMuc)}
-                  >
-                    {preview ? (
-                      <ProductImage mon={preview} className="coffee-category-thumbnail" alt="" />
-                    ) : (
-                      <span className="coffee-category-thumbnail"><Coffee size={15} aria-hidden="true" /></span>
-                    )}
-                    {category.TenDanhMuc}
-                  </button>
-                </li>
-              );
-            })}
+            {rootCategories.map((category) => (
+              <li key={category.MaDanhMuc}>
+                <button
+                  type="button"
+                  aria-pressed={selectedCategory === category.MaDanhMuc}
+                  onClick={() => openCategory(category.MaDanhMuc)}
+                >
+                  {category.TenDanhMuc}
+                </button>
+              </li>
+            ))}
           </ul>
           {categoriesQuery.isPending && <p className="coffee-category-status" role="status">Đang tải danh mục...</p>}
           <ErrorBanner

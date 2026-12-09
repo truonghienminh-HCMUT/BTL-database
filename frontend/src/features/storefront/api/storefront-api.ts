@@ -3,6 +3,7 @@ import type { PaginatedResponse } from '../../../types/api';
 import type {
   DanhGiaCongKhai,
   DanhMucBanHang,
+  DonCoTheDanhGia,
   LoaiSanPhamBanHang,
   Mon,
 } from '../../../types/storefront.types';
@@ -43,5 +44,13 @@ export function getPublicProductReviews(
   return api.get(
     `/ban-hang/san-pham/${encodeURIComponent(maSanPham)}/danh-gia`,
     { params: { Trang: trang, KichThuoc: kichThuoc } },
+  );
+}
+
+export function getProductReviewableOrders(
+  maSanPham: string,
+): Promise<{ DanhSach: DonCoTheDanhGia[] }> {
+  return api.get(
+    `/ban-hang/san-pham/${encodeURIComponent(maSanPham)}/don-co-the-danh-gia`,
   );
 }

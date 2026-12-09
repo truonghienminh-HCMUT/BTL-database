@@ -12,7 +12,9 @@ import { SqlApiError } from '../../../types/api';
 import type { PhienBanMua } from '../../../types/storefront.types';
 import { useAuth } from '../../auth/auth-context';
 import { addCartItem } from '../../cart/api/cart-api';
+import { submitOrderReview } from '../../orders/api/orders-api';
 import {
+  getProductReviewableOrders,
   getPublicMenu,
   getPublicProduct,
   getPublicProductReviews,
@@ -34,6 +36,11 @@ export function ProductDetailPage() {
   >({});
   const [reviewPage, setReviewPage] = React.useState(1);
   const [successMsg, setSuccessMsg] = React.useState<string | null>(null);
+  const [showReviewForm, setShowReviewForm] = React.useState(false);
+  const [selectedReviewTarget, setSelectedReviewTarget] = React.useState('');
+  const [reviewStars, setReviewStars] = React.useState(5);
+  const [reviewContent, setReviewContent] = React.useState('');
+  const [reviewNotice, setReviewNotice] = React.useState<string | null>(null);
 
   const productQuery = useQuery({
     queryKey: ['public-product', maSanPham],
@@ -45,6 +52,40 @@ export function ProductDetailPage() {
     queryKey: ['public-product-reviews', maSanPham, reviewPage, user?.MaNguoiDung],
     queryFn: () => getPublicProductReviews(maSanPham, reviewPage, 5),
     enabled: Boolean(maSanPham),
+  });
+
+  const reviewableOrdersQuery = useQuery({
+    queryKey: ['product-reviewable-orders', maSanPham, user?.MaNguoiDung],
+    queryFn: () => getProductReviewableOrders(maSanPham),
+    enabled: Boolean(maSanPham && user && isCustomer),
+    refetchOnWindowFocus: true,
+  });
+
+  const reviewableOrders = reviewableOrdersQuery.data?.DanhSach ?? [];
+  const activeReviewTarget = reviewableOrders.find(
+    (item) => `${item.MaDonHang}:${item.STTDong}` === selectedReviewTarget,
+  ) ?? reviewableOrders[0] ?? null;
+
+  const createReviewMutation = useMutation({
+    mutationFn: () => {
+      if (!activeReviewTarget) throw new Error('Vui lòng chọn đơn hàng đã hoàn tất.');
+      return submitOrderReview(activeReviewTarget.MaDonHang, {
+        STTDong: activeReviewTarget.STTDong,
+        SoSao: reviewStars,
+        NoiDung: reviewContent.trim() || null,
+      });
+    },
+    onSuccess: (created) => {
+      setShowReviewForm(false);
+      setReviewContent('');
+      setReviewStars(5);
+      setSelectedReviewTarget('');
+      setReviewNotice(`Đã gửi đánh giá cho đơn ${created.MaDonHang}.`);
+      setReviewPage(1);
+      queryClient.invalidateQueries({ queryKey: ['public-product-reviews', maSanPham] });
+      queryClient.invalidateQueries({ queryKey: ['product-reviewable-orders', maSanPham] });
+      queryClient.invalidateQueries({ queryKey: ['my-order-detail', created.MaDonHang] });
+    },
   });
 
   const mon = productQuery.data;
@@ -385,9 +426,135 @@ export function ProductDetailPage() {
       </div>
 
       <section className="space-y-4 border-t border-[var(--border-subtle)] pt-8">
-        <h2 className="text-xl font-semibold">
-          Đánh giá từ khách hàng ({totalReviews})
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-xl font-semibold">
+            Đánh giá từ khách hàng ({totalReviews})
+          </h2>
+          {(!user || isCustomer) && (
+            <Button
+              type="button"
+              size="sm"
+              variant={showReviewForm ? 'outline' : 'default'}
+              onClick={() => {
+                setReviewNotice(null);
+                if (!user) {
+                  navigate('/login', { state: { from: location } });
+                  return;
+                }
+                setShowReviewForm((open) => !open);
+              }}
+            >
+              <Star className="h-4 w-4" />
+              {showReviewForm ? 'Đóng khung đánh giá' : 'Tạo đánh giá'}
+            </Button>
+          )}
+        </div>
+
+        {reviewNotice && (
+          <p role="status" className="rounded-md border border-[var(--accent-primary)]/40 bg-[var(--bg-muted)] px-3.5 py-2.5 text-sm text-[var(--accent-primary)]">
+            {reviewNotice}
+          </p>
+        )}
+
+        {showReviewForm && user && isCustomer && (
+          <div className="space-y-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 text-sm">
+            {reviewableOrdersQuery.isLoading ? (
+              <p className="text-[var(--text-secondary)]">Đang kiểm tra đơn hàng đủ điều kiện đánh giá...</p>
+            ) : reviewableOrders.length === 0 ? (
+              <div className="space-y-2">
+                <p className="font-medium">Chưa có đơn hàng đủ điều kiện để đánh giá sản phẩm này</p>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Mỗi đánh giá phải gắn liền với một đơn hàng đã <strong>Hoàn tất</strong> có mua sản phẩm này (và chưa được đánh giá trước đó).
+                </p>
+                <Button asChild size="sm" variant="outline">
+                  <Link to="/orders">Xem đơn hàng của tôi</Link>
+                </Button>
+              </div>
+            ) : (
+              <form
+                className="space-y-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  createReviewMutation.mutate();
+                }}
+              >
+                <div className="space-y-1">
+                  <label htmlFor="product-review-order" className="text-xs font-medium text-[var(--text-secondary)]">
+                    Đơn hàng gắn với đánh giá (bắt buộc)
+                  </label>
+                  <select
+                    id="product-review-order"
+                    value={activeReviewTarget ? `${activeReviewTarget.MaDonHang}:${activeReviewTarget.STTDong}` : ''}
+                    onChange={(event) => setSelectedReviewTarget(event.target.value)}
+                    className="h-9 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-sm"
+                  >
+                    {reviewableOrders.map((item) => (
+                      <option
+                        key={`${item.MaDonHang}:${item.STTDong}`}
+                        value={`${item.MaDonHang}:${item.STTDong}`}
+                      >
+                        Đơn {item.MaDonHang} — {item.TenPhienBan} × {item.SoLuong} (đặt {formatDateTime(item.ThoiDiemDat)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium text-[var(--text-secondary)]">Số sao:</span>
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setReviewStars(star)}
+                      aria-label={`${star} sao`}
+                      aria-pressed={star === reviewStars}
+                      className="text-[var(--accent-primary)]"
+                    >
+                      <Star className={`h-5 w-5 ${star <= reviewStars ? 'fill-current' : 'opacity-30'}`} />
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="product-review-note" className="text-xs font-medium text-[var(--text-secondary)]">
+                    Nhận xét (không bắt buộc, tối đa 1000 ký tự)
+                  </label>
+                  <Input
+                    id="product-review-note"
+                    maxLength={1000}
+                    value={reviewContent}
+                    onChange={(event) => setReviewContent(event.target.value)}
+                    placeholder="Chia sẻ trải nghiệm của bạn về món này..."
+                  />
+                </div>
+
+                <ErrorBanner
+                  message={
+                    createReviewMutation.error instanceof SqlApiError
+                      ? createReviewMutation.error.message
+                      : createReviewMutation.error?.message
+                  }
+                  code={createReviewMutation.error instanceof SqlApiError ? createReviewMutation.error.code : undefined}
+                />
+
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={createReviewMutation.isPending}
+                    onClick={() => setShowReviewForm(false)}
+                  >
+                    Hủy
+                  </Button>
+                  <Button type="submit" size="sm" disabled={!activeReviewTarget || createReviewMutation.isPending}>
+                    {createReviewMutation.isPending ? 'Đang gửi...' : 'Gửi đánh giá'}
+                  </Button>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
 
         {reviewsQuery.isLoading ? (
           <p className="text-sm text-[var(--text-secondary)]">

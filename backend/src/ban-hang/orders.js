@@ -74,8 +74,11 @@ function canResolve(s, g) {
 async function detail(tx, s, isAdmin) {
     const d = s.order, params = { d: d.MaDonHang };
     const record = await query(tx, `SELECT c.STTDong,c.STTDongMuaKem,c.MaPhienBan,p.TenPhienBan,s.TenSanPham,
-        c.SoLuong,c.GhiChuTuyChinh,c.DonGiaLucDat,c.ThanhTien FROM dbo.CHI_TIET_DON_HANG c
+        c.SoLuong,c.GhiChuTuyChinh,c.DonGiaLucDat,c.ThanhTien,
+        dg.MaDanhGia,dg.SoSao AS SoSaoDanhGia,dg.NoiDung AS NoiDungDanhGia
+        FROM dbo.CHI_TIET_DON_HANG c
         JOIN dbo.PHIEN_BAN_SAN_PHAM p ON p.MaPhienBan=c.MaPhienBan JOIN dbo.SAN_PHAM s ON s.MaSanPham=p.MaSanPham
+        LEFT JOIN dbo.DANH_GIA dg ON dg.MaDonHang=c.MaDonHang AND dg.STTDong=c.STTDong
         WHERE c.MaDonHang=@d ORDER BY c.STTDong;
         SELECT STTTrongDon,TrangThaiTruoc,TrangThaiSau,ThoiDiemThayDoi,GhiChu FROM dbo.LICH_SU_TRANG_THAI
         WHERE MaDonHang=@d ORDER BY STTTrongDon;`, params);
@@ -137,6 +140,7 @@ router.post('/don-hang/:d/yeu-cau-hoan-tien', customer, route(async (req, res) =
     const reason = str(req.body?.LyDoYeuCauHoanTien, 250);
     const result = await transaction(async tx => {
         const s = await getOrder(tx, req, false, true);
+        if (s.order.TrangThaiHienTai === complete) fail(57007, 'Đơn đã hoàn tất, không thể yêu cầu hoàn tiền.');
         if (!actions(s, false).includes('YeuCauHoanTien')) fail(57007);
         await query(tx, `UPDATE dbo.DON_HANG
             SET YeuCauHoanTienLuc=${now}, LyDoYeuCauHoanTien=@reason
@@ -217,6 +221,7 @@ for (const [path, isAdmin, mode] of [
         const result = await transaction(async tx => {
             let s = await getOrder(tx, req, isAdmin, true);
             const cod = mode === 'cod', kind = mode === 'refund' ? refund : collection;
+            if (kind === refund && s.order.TrangThaiHienTai === complete) fail(57007, 'Đơn đã hoàn tất, không thể hoàn tiền.');
             if (s.order.PhuongThucTT !== (cod ? 'COD' : online)) fail(57007);
             if (cod && !s.codReady) fail(57010);
             if (!cod && !demo()) fail(57010);

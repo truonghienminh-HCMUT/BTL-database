@@ -80,6 +80,24 @@ router.get('/san-pham/:ma/danh-gia', route(async (req, res) => {
     result.DanhSach = result.DanhSach.map(x => ({ ...x, ThoiDiemTao: time(x.ThoiDiemTao) }));
     res.set('Cache-Control', 'private, no-store').json(result);
 }));
+router.get('/san-pham/:ma/don-co-the-danh-gia', customer, route(async (req, res) => {
+    const ma = str(req.params.ma, 20), u = req.user.MaNguoiDung;
+    if (!(await row(null, "SELECT MaSanPham FROM dbo.SAN_PHAM WHERE MaSanPham=@ma AND TrangThaiKinhDoanh=N'Đang kinh doanh'", { ma }))) fail(57005);
+    const items = await rows(null, `SELECT d.MaDonHang, d.ThoiDiemDat, c.STTDong, c.SoLuong, p.TenPhienBan
+        FROM dbo.DON_HANG d
+        JOIN dbo.CHI_TIET_DON_HANG c ON c.MaDonHang = d.MaDonHang
+        JOIN dbo.PHIEN_BAN_SAN_PHAM p ON p.MaPhienBan = c.MaPhienBan
+        WHERE d.MaKhachHang = @u
+          AND d.TrangThaiHienTai = N'Hoàn tất'
+          AND p.MaSanPham = @ma
+          AND NOT EXISTS (
+              SELECT 1 FROM dbo.DANH_GIA dg
+              WHERE dg.MaDonHang = d.MaDonHang AND dg.STTDong = c.STTDong
+          )
+        ORDER BY d.ThoiDiemDat DESC, d.MaDonHang DESC, c.STTDong ASC`, { ma, u });
+    res.set('Cache-Control', 'private, no-store')
+        .json({ DanhSach: items.map(x => ({ ...x, ThoiDiemDat: time(x.ThoiDiemDat) })) });
+}));
 router.post('/don-hang/:d/danh-gia', customer, route(async (req, res) => {
     const d = str(req.params.d, 20), seq = integer(req.body?.STTDong), stars = integer(req.body?.SoSao, 1, 5);
     const note = str(req.body?.NoiDung ?? null, 1000, true), ma = id('DG'), u = req.user.MaNguoiDung;

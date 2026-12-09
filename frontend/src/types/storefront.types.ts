@@ -42,3 +42,11 @@ export interface DanhGiaQuanTri extends Omit<DanhGiaCongKhai, 'DonHangCuaBan'> {
   MaSanPham: string;
   TrangThai: 'Hiển thị' | 'Bị ẩn';
 }
+
+export interface DonCoTheDanhGia {
+  MaDonHang: string;
+  ThoiDiemDat: string;
+  STTDong: number;
+  SoLuong: number;
+  TenPhienBan: string;
+}

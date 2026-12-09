@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Coffee, Pencil, Plus, X } from 'lucide-react';
+import { Pencil, Plus, X } from 'lucide-react';
 import * as React from 'react';
 
 import { Badge } from '../../../components/ui/badge';
@@ -14,9 +14,9 @@ import {
   TableHeader,
   TableRow,
 } from '../../../components/ui/table';
-import { productImageUrl } from '../../../lib/product-image-url';
 import type { SanPhamNhap, SanPhamQuanTri } from '../../../types/admin.types';
 import { SqlApiError } from '../../../types/api';
+import { ProductImage } from '../../storefront/components/product-image';
 import {
   createAdminProduct,
   getAdminCategories,
@@ -386,17 +386,11 @@ export function AdminProductsPage() {
             {list.map((p) => (
               <TableRow key={p.MaSanPham}>
                 <TableCell>
-                  {p.HinhAnh[0] ? (
-                    <img
-                      src={productImageUrl(p.HinhAnh[0])}
-                      alt={p.TenSanPham}
-                      className="h-10 w-10 rounded object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-10 w-10 items-center justify-center rounded bg-[var(--bg-muted)]">
-                      <Coffee className="h-4 w-4 text-[var(--accent-primary)]/60" />
-                    </div>
-                  )}
+                  <ProductImage
+                    mon={p}
+                    className="h-10 w-10 rounded object-cover"
+                    alt={p.TenSanPham}
+                  />
                 </TableCell>
                 <TableCell className="font-mono">{p.MaSanPham}</TableCell>
                 <TableCell className="font-medium">{p.TenSanPham}</TableCell>

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CreditCard, RefreshCw, RotateCcw, Star, XCircle } from 'lucide-react';
 import * as React from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 
 import { StorefrontPageHeader } from '../../../components/layout/storefront-page-header';
 import { Badge } from '../../../components/ui/badge';
@@ -22,6 +22,7 @@ import { useOrderEvents } from '../hooks/use-order-events';
 
 export function MyOrderDetailPage() {
   const { maDonHang = '' } = useParams();
+  const { hash } = useLocation();
   const queryClient = useQueryClient();
 
   const [showCancelBox, setShowCancelBox] = React.useState(false);
@@ -34,6 +35,7 @@ export function MyOrderDetailPage() {
   const [reviewedLines, setReviewedLines] = React.useState<
     Record<number, string>
   >({});
+  const openedHashRef = React.useRef(false);
 
   useOrderEvents({
     scope: 'customer',
@@ -118,6 +120,7 @@ export function MyOrderDetailPage() {
       setReviewLine(null);
       setNoiDung('');
       setSoSao(5);
+      refetchAll();
     },
     onError: (err, vars) => {
       if (err instanceof SqlApiError && Number(err.code) === 57008) {
@@ -136,6 +139,22 @@ export function MyOrderDetailPage() {
     (refundRequestMutation.error instanceof SqlApiError ? refundRequestMutation.error : null) ??
     (reviewMutation.error instanceof SqlApiError ? reviewMutation.error : null) ??
     (orderQuery.error instanceof SqlApiError ? orderQuery.error : null);
+
+  const firstUnreviewedLine = order?.TrangThaiHienTai === 'Hoàn tất'
+    ? order.ChiTiet.find((line) => !line.MaDanhGia && !reviewedLines[line.STTDong]) ?? null
+    : null;
+
+  React.useEffect(() => {
+    if (hash === '#danh-gia' && firstUnreviewedLine && !openedHashRef.current) {
+      openedHashRef.current = true;
+      setReviewLine(firstUnreviewedLine.STTDong);
+      setSoSao(5);
+      setNoiDung('');
+      requestAnimationFrame(() => {
+        document.getElementById('chi-tiet-san-pham')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+  }, [hash, firstUnreviewedLine]);
 
   if (orderQuery.isLoading) {
     return (
@@ -226,6 +245,21 @@ export function MyOrderDetailPage() {
           </Button>
         )}
 
+        {firstUnreviewedLine && (
+          <Button
+            size="sm"
+            onClick={() => {
+              setReviewLine(firstUnreviewedLine.STTDong);
+              setSoSao(5);
+              setNoiDung('');
+              document.getElementById('chi-tiet-san-pham')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+          >
+            <Star className="h-4 w-4" />
+            Tạo đánh giá
+          </Button>
+        )}
+
         {actions.has('HuyDon') && (
           <Button
             variant="destructive"
@@ -238,7 +272,7 @@ export function MyOrderDetailPage() {
         )}
       </div>
 
-      {showRefundBox && (
+      {showRefundBox && actions.has('YeuCauHoanTien') && (
         <div className="space-y-3 rounded-lg border border-[var(--accent-primary)]/40 bg-[var(--bg-card)] p-4">
           <p className="text-sm font-medium">Gửi yêu cầu hoàn tiền tới quản trị viên (bắt buộc nhập lý do)</p>
           <p className="text-xs text-[var(--text-secondary)]">
@@ -290,7 +324,7 @@ export function MyOrderDetailPage() {
         </section>
       )}
 
-      {showCancelBox && (
+      {showCancelBox && actions.has('HuyDon') && (
         <div className="space-y-3 rounded-lg border border-[var(--danger)]/40 bg-[var(--bg-card)] p-4">
           <p className="text-sm font-medium">Nhập lý do hủy đơn (bắt buộc)</p>
           <Input
@@ -346,7 +380,7 @@ export function MyOrderDetailPage() {
 
       <div className="storefront-order-grid">
         <div className="min-w-0 space-y-5">
-          <section className="storefront-panel space-y-3">
+          <section id="chi-tiet-san-pham" className="storefront-panel space-y-3">
             <h2 className="text-base font-semibold">Chi tiết sản phẩm</h2>
             <div className="divide-y divide-[var(--border-subtle)]">
               {order.ChiTiet.map((line) => (
@@ -373,7 +407,11 @@ export function MyOrderDetailPage() {
 
                   {order.TrangThaiHienTai === 'Hoàn tất' && (
                     <div>
-                      {reviewedLines[line.STTDong] ? (
+                      {line.MaDanhGia ? (
+                        <p className="text-xs text-[var(--accent-primary)]">
+                          Đã đánh giá ({line.SoSaoDanhGia ?? 5}/5 sao){line.NoiDungDanhGia ? `: “${line.NoiDungDanhGia}”` : '.'}
+                        </p>
+                      ) : reviewedLines[line.STTDong] ? (
                         <p className="text-xs text-[var(--accent-primary)]">
                           {reviewedLines[line.STTDong]}
                         </p>

@@ -118,6 +118,9 @@ export type HanhDongDon = HanhDongKhach | HanhDongQTV;
 export interface DongChiTietDon extends DongHang {
   DonGiaLucDat: number;
   ThanhTien: number;
+  MaDanhGia?: string | null;
+  SoSaoDanhGia?: number | null;
+  NoiDungDanhGia?: string | null;
 }
 
 export interface ChiTietDon extends DonTomTat {

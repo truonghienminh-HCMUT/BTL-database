@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, ReceiptText } from 'lucide-react';
+import { ArrowRight, ReceiptText, Star } from 'lucide-react';
 import * as React from 'react';
 import { Link } from 'react-router-dom';
 
@@ -161,11 +161,21 @@ export function MyOrdersPage() {
                     <p className="text-xs text-[var(--text-secondary)]">{order.HinhThucNhan} · {order.PhuongThucTT === 'COD' ? 'Tiền mặt khi nhận hàng' : order.PhuongThucTT}</p>
                     <p className="font-bold tabular-nums text-[var(--accent-primary)]">{formatVnd(order.TongTienPhaiTra)}</p>
                   </div>
-                  <Button asChild variant="outline" className="rounded-full">
-                    <Link to={`/orders/${encodeURIComponent(order.MaDonHang)}`}>
-                      Xem chi tiết <ArrowRight size={16} aria-hidden="true" />
-                    </Link>
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {order.TrangThaiHienTai === 'Hoàn tất' && (
+                      <Button asChild size="sm" className="rounded-full">
+                        <Link to={`/orders/${encodeURIComponent(order.MaDonHang)}#danh-gia`}>
+                          <Star size={14} aria-hidden="true" />
+                          Tạo đánh giá
+                        </Link>
+                      </Button>
+                    )}
+                    <Button asChild variant="outline" className="rounded-full">
+                      <Link to={`/orders/${encodeURIComponent(order.MaDonHang)}`}>
+                        Xem chi tiết <ArrowRight size={16} aria-hidden="true" />
+                      </Link>
+                    </Button>
+                  </div>
                 </div>
               </li>
             ))}

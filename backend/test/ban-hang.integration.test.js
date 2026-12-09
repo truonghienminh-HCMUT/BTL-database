@@ -168,7 +168,14 @@ test('API v1.3 trên SQL Server: phiên, đặt đơn, COD, trực tuyến và q
     assert.equal(repeated.MaGiaoDich,advance.MaGiaoDich);
     await update(d,'Đang chuẩn bị','Đang giao');
     await update(d,'Đang giao','Hoàn tất',{ DaTraTienChoTaiXe:true });
+    const reviewableBefore = (await customer.call('GET', '/san-pham/SP001/don-co-the-danh-gia')).data.DanhSach;
+    assert.ok(reviewableBefore.some(item => item.MaDonHang === d && item.STTDong === detail.ChiTiet[0].STTDong));
     const review = (await customer.call('POST','/don-hang/' + d + '/danh-gia',{ STTDong:detail.ChiTiet[0].STTDong,SoSao:5 },201)).data;
+    const reviewableAfter = (await customer.call('GET', '/san-pham/SP001/don-co-the-danh-gia')).data.DanhSach;
+    assert.ok(!reviewableAfter.some(item => item.MaDonHang === d && item.STTDong === detail.ChiTiet[0].STTDong));
+    const detailAfterReview = (await customer.call('GET', '/don-hang/' + d)).data;
+    assert.equal(detailAfterReview.ChiTiet[0].MaDanhGia, review.MaDanhGia);
+    assert.equal(detailAfterReview.ChiTiet[0].SoSaoDanhGia, 5);
     const reviewPath = '/san-pham/SP001/danh-gia?KichThuoc=100';
     const myReview = (await customer.call('GET',reviewPath)).data.DanhSach.find(r => r.MaDanhGia === review.MaDanhGia);
     const publicReview = (await visitor.call('GET',reviewPath)).data.DanhSach.find(r => r.MaDanhGia === review.MaDanhGia);

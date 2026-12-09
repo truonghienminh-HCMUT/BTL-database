@@ -1,4 +1,4 @@
-﻿import { Coffee, IceCreamBowl } from 'lucide-react';
+import { Coffee, IceCreamBowl } from 'lucide-react';
 import * as React from 'react';
 
 import { productImageUrl } from '../../../lib/product-image-url';
@@ -6,10 +6,15 @@ import { cn } from '../../../lib/utils';
 import type { Mon } from '../../../types/storefront.types';
 
 const demoImagePath = /^https:\/\/example\.invalid\/coffee-demo\/(sp\d{3})\.jpg$/i;
-const demoImages = import.meta.glob<string>(
-  '../../../assets/storefront/sp*.webp',
+const demoImageModules = import.meta.glob<string>(
+  '../../../assets/storefront/sp*.{webp,jpg,png}',
   { eager: true, query: '?url', import: 'default' },
 );
+const demoImages: Record<string, string> = {};
+for (const [path, assetUrl] of Object.entries(demoImageModules)) {
+  const match = /\/(sp\d{3})\.(?:webp|jpg|png)$/i.exec(path);
+  if (match) demoImages[match[1].toLowerCase()] = assetUrl;
+}
 
 function ImageWithFallback({
   sources,
@@ -19,7 +24,7 @@ function ImageWithFallback({
   alt,
 }: {
   sources: string[];
-  mon: Mon;
+  mon: Pick<Mon, 'TenSanPham' | 'LoaiSanPham' | 'HinhAnh'>;
   className?: string;
   loading: 'lazy' | 'eager';
   alt: string;
@@ -54,7 +59,7 @@ export function ProductImage({
   loading = 'lazy',
   alt = mon.TenSanPham,
 }: {
-  mon: Mon;
+  mon: Pick<Mon, 'TenSanPham' | 'LoaiSanPham' | 'HinhAnh'>;
   className?: string;
   loading?: 'lazy' | 'eager';
   alt?: string;
@@ -64,7 +69,7 @@ export function ProductImage({
   for (const url of mon.HinhAnh) {
     const demo = demoImagePath.exec(url);
     if (demo) {
-      const illustration = demoImages[`../../../assets/storefront/${demo[1].toLowerCase()}.webp`];
+      const illustration = demoImages[demo[1].toLowerCase()];
       if (illustration) illustrations.add(illustration);
     } else if (url.trim()) {
       sources.add(productImageUrl(url));
