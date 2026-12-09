@@ -259,7 +259,7 @@ type BuocDon = {
 };
 type HanhDongKhach = 'HuyDon' | 'BatDauThanhToan' | 'ThuLaiThanhToan';
 type HanhDongQTV = 'XacNhanDon' | 'HuyDon' | 'BatDauChuanBi' | 'PhanCongGiao' |
-  'GhiUngCOD' | 'BanGiao' | 'HoanTat' | 'GiaoThatBai' | 'TaoHoanTien';
+  'GhiUngCOD' | 'BanGiao' | 'HoanTat' | 'GiaoThatBai' | 'TaoHoanTien' | 'TuChoiHoanTien';
 type HanhDongDon = HanhDongKhach | HanhDongQTV;
 type ChiTietDon = DonTomTat & {
   MaGioHang: Ma; GhiChuChung: string | null; LyDoHuy: string | null; MaGiamGia: Ma | null;
@@ -282,6 +282,7 @@ type ChiTietDon = DonTomTat & {
 | `GET /don-hang` | Query `TrangThaiHienTai?`, `TuNgay?`, `DenNgay?`, phân trang | `200 Trang<DonTomTat>`. |
 | `GET /don-hang/:MaDonHang` | Mã đơn | `200 ChiTietDon`. Dòng theo `STTDong` tăng, lịch sử theo `STTTrongDon` tăng. |
 | `POST /don-hang/:MaDonHang/huy` | `{ LyDoHuy: string }` | `200 ChiTietDon` sau khi hủy. Điều kiện hủy theo SC12. |
+| `POST /don-hang/:MaDonHang/yeu-cau-hoan-tien` | `{ LyDoYeuCauHoanTien: string }` | `200 ChiTietDon` sau khi lưu yêu cầu xét duyệt cho đơn trực tuyến đã thu tiền. |
 
 Các route trong bảng cần quyền khách. BE kiểm tra `MaGioHang` với mọi yêu cầu sửa/xóa để số thứ tự dòng của một giỏ cũ không áp vào giỏ mới. Tạo đơn dùng một giao dịch SQL và khóa duy nhất theo giỏ. Nếu gửi lại khi giỏ đã chuyển thành đơn, BE trả đơn đó trước khi kiểm tra hạn báo giá. Nếu giỏ vẫn hoạt động và thông tin đã đổi, trả `57006`. `GhiChuTuyChinh`, `GhiChuChung` và `LyDoHuy` tối đa 250 ký tự. [Luồng giỏ và đặt](thiet-ke-ban-hang.md#2-giỏ-hàng-và-tạo-đơn)
 
@@ -356,18 +357,19 @@ type GiaoDich = {
 |---|---|---|---|
 | `GET /admin/don-hang` | QTV | Query `MaDonHang?`, `TrangThaiHienTai?`, `TuNgay?`, `DenNgay?`, phân trang | `200 Trang<DonTomTat>`. |
 | `GET /admin/don-hang/:MaDonHang` | QTV | Mã đơn | `200 ChiTietDonQuanTri`. |
-| `POST /admin/don-hang/:MaDonHang/trang-thai` | QTV | `ChuyenTrangThai`. Bắt buộc `LyDoHuy` khi chuyển sang `Đã hủy`. Bắt buộc `DaTraTienChoTaiXe: true` khi hoàn tất COD. | `200 ChiTietDonQuanTri`. Trạng thái hiện tại phải trùng `TrangThaiDuKien`. BE kiểm tra điều kiện của bước. |
+| `POST /admin/don-hang/:MaDonHang/trang-thai` | QTV | `ChuyenTrangThai`. Bắt buộc `LyDoHuy` khi hủy và `DaTraTienChoTaiXe: true` khi hoàn tất COD. | `200 ChiTietDonQuanTri`. Trạng thái hiện tại phải trùng `TrangThaiDuKien`. Trả `409` khi đơn đang chờ xử lý yêu cầu hoàn tiền. |
 | `PUT /admin/don-hang/:MaDonHang/giao-hang` | QTV | `{ MaDonVi: Ma, MaVanDon: string \| null }`. QTV tự chọn đơn vị đang hoạt động. | `200 ChiTietDonQuanTri`. Phân công khi đã xác nhận hoặc đang chuẩn bị, trước ghi ứng COD và bàn giao. |
 | `GET /admin/don-hang/:MaDonHang/giao-dich` | QTV | Mã đơn | `200 GiaoDich[]`. Sắp mới nhất trước, hòa theo mã giao dịch. |
 | `POST /admin/don-hang/:MaDonHang/ung-cod` | QTV | Không có body. QTV bấm xác nhận đã nhận ứng khi đơn COD đang chuẩn bị và đã phân công đơn vị giao còn hoạt động. | `201 GiaoDich` với `SoTien = TienUngCOD`, `TrangThai = Thành công`. `200` trả giao dịch đã ghi khi gửi lại. |
 | `POST /admin/don-hang/:MaDonHang/hoan-tien` | QTV | Không có body. BE chọn giao dịch gốc và số tiền theo SC16. | `201 GiaoDich` khi tạo lần hoàn. `200` trả lần hoàn đang chờ hoặc thành công đã có. |
+| `POST /admin/don-hang/:MaDonHang/tu-choi-hoan-tien` | QTV | Không có body. Yêu cầu đang chờ duyệt và đơn chưa có giao dịch hoàn tiền. | `200 ChiTietDonQuanTri` có `TuChoiHoanTienLuc`. Đơn giữ trạng thái hiện tại. |
 | `GET /don-hang/:MaDonHang/thanh-toan` | Khách chủ đơn | Mã đơn | `200 { ThuTien: GiaoDich \| null, HoanTien: GiaoDich \| null }`. Với trực tuyến trả các lần mới nhất. Với COD cả hai trường là `null`, FE xem trạng thái đơn để biết tiến độ giao. |
 | `POST /don-hang/:MaDonHang/thanh-toan` | Khách chủ đơn | Không có body. Chỉ dành cho đơn trực tuyến đủ điều kiện theo SC15. | `201 GiaoDich` khi tạo lần thu. `200` khi đã có lần thu đang chờ hoặc thành công. |
 | `POST /admin/don-hang/:MaDonHang/giao-dich/:MaGiaoDich/ket-qua-demo` | QTV | `KetQuaThanhToanDemo`. Chỉ bật trong môi trường demo. | `200 GiaoDich` với kết quả BE đã lưu. Gửi lại cùng kết quả trả cùng giao dịch. Kết quả trái với kết quả đã chốt trả `409/57007`. |
 
 `TienUngCOD` bằng `TienMonSauGiam` cho COD và `null` cho trực tuyến. FE QTV hiện số này cạnh `TongTienPhaiTra`. Với ví dụ §9.3, QTV thấy khoản ứng `90000` và khách trả `105000`. BE khóa đơn khi ghi ứng hoặc đổi trạng thái, ghi nhận đúng một lần và chỉ bàn giao khi đã phân công đơn vị hoạt động và có giao dịch thu thành công. Hoàn tất COD yêu cầu xác nhận khách đã trả đủ `TongTienPhaiTra` cho tài xế. Giao thất bại ghi lý do hủy và giữ lịch sử khoản ứng đã nhận. Tài xế và đơn vị giao tự xử lý khoản ứng ngoài ứng dụng.
 
-Thu trực tuyến mô phỏng tạo giao dịch `Đang chờ` bằng `TongTienPhaiTra`. Hoàn trực tuyến chỉ áp dụng cho đơn đã hủy có lần thu thành công theo SC16, tạo giao dịch `Đang chờ` bằng số tiền thu gốc, gồm phí giao, với `MaGiaoDichGoc` và `MaQTV`. Endpoint demo xác nhận kết quả cho cả thu và hoàn trực tuyến. BE kiểm tra giao dịch thuộc đơn, đang chờ và đủ điều kiện nghiệp vụ, ghi kết quả và thời điểm trong một giao dịch SQL. Chỉ tạo lần thu hoặc hoàn mới sau khi lần trước thất bại. FE khách hiển thị nhãn mô phỏng và đọc kết quả từ API. FE QTV gửi CSRF như các thao tác ghi khác. [Luồng nghiệp vụ](thiet-ke-ban-hang.md#3-xử-lý-đơn-và-thanh-toán)
+Thu trực tuyến mô phỏng tạo giao dịch `Đang chờ` bằng `TongTienPhaiTra`. Khách có thể yêu cầu hoàn tiền cho đơn đã thu trực tuyến ở `Chờ xác nhận`, `Đã xác nhận`, `Đang giao` hoặc `Đã hủy`. Trong lúc chờ quyết định, QTV xử lý yêu cầu trước khi chuyển bước, phân công giao hàng hoặc thực hiện thao tác khác trên đơn. Khi QTV duyệt, BE chuyển đơn sang `Đã hủy` nếu cần và tạo giao dịch `Đang chờ` bằng số tiền thu gốc, gồm phí giao, với `MaGiaoDichGoc` và `MaQTV`, trong cùng giao dịch SQL. Nếu từ chối, BE lưu thời điểm từ chối và mở lại các thao tác phù hợp với trạng thái của đơn. Endpoint demo xác nhận kết quả cho cả thu và hoàn trực tuyến. BE kiểm tra giao dịch thuộc đơn, đang chờ và đủ điều kiện nghiệp vụ, ghi kết quả và thời điểm trong một giao dịch SQL. Chỉ tạo lần thu hoặc hoàn mới sau khi lần trước thất bại. FE khách hiển thị nhãn mô phỏng và đọc kết quả từ API. FE QTV gửi CSRF như các thao tác ghi khác. [Luồng nghiệp vụ](thiet-ke-ban-hang.md#3-xử-lý-đơn-và-thanh-toán)
 
 **Nút thao tác trên chi tiết đơn.** Khách nhận mã thao tác của khách, QTV nhận mã của QTV qua endpoint quản trị. FE bật nút theo `HanhDongChoPhep` và tải lại chi tiết sau thao tác hoặc khi nhận `409/57007`. BE tính danh sách từ quyền, trạng thái đơn và giao dịch hiện có. Khi ghi, BE vẫn kiểm tra lại trong giao dịch SQL vì dữ liệu có thể đã đổi sau lần tải.
 
@@ -376,12 +378,13 @@ Thu trực tuyến mô phỏng tạo giao dịch `Đang chờ` bằng `TongTienP
 | Khách · `HuyDon` | Đơn của mình đang `Chờ xác nhận`, không có lần thu đang chờ hoặc thành công. |
 | Khách · `BatDauThanhToan`, `ThuLaiThanhToan` | Đơn trực tuyến của mình đang `Chờ xác nhận`, `Đã xác nhận` hoặc `Đang chuẩn bị`. Chưa có lần thu thì hiện bắt đầu, lần gần nhất thất bại thì hiện thử lại. Nếu đang chờ thì hiển thị trạng thái và cho tải lại. |
 | QTV · `XacNhanDon`, `BatDauChuanBi` | Tương ứng đơn `Chờ xác nhận` và `Đã xác nhận`. |
-| QTV · `HuyDon` | Đơn `Chờ xác nhận` hoặc `Đã xác nhận` và không còn lần thu đang chờ. |
+| QTV · `HuyDon` | Đơn `Chờ xác nhận` hoặc `Đã xác nhận` và không còn lần thu đang chờ. Đơn COD và tại quán còn có thể hủy ở `Đang chuẩn bị` nếu không còn lần thu đang chờ. |
 | QTV · `PhanCongGiao` | Đơn `Đã xác nhận` hoặc `Đang chuẩn bị`, chưa ghi ứng COD và chưa bàn giao. |
 | QTV · `GhiUngCOD` | Đơn COD đang `Đang chuẩn bị`, đã chọn đơn vị còn hoạt động, chưa ghi ứng và bản dựng DB hỗ trợ số tiền mới. |
 | QTV · `BanGiao` | Đơn `Đang chuẩn bị`, đã chọn đơn vị còn hoạt động, đã ghi ứng COD hoặc thu trực tuyến thành công, chưa từng bàn giao. |
 | QTV · `HoanTat`, `GiaoThatBai` | Đơn `Đang giao`. Hoàn tất cần lần thu thành công và với COD phải xác nhận khách đã trả đủ cho tài xế. Giao thất bại cần lý do. |
-| QTV · `TaoHoanTien` | Đơn trực tuyến `Đã hủy`, đã thu thành công, lần hoàn chưa có hoặc đã thất bại. |
+| QTV · `TaoHoanTien` | Đơn trực tuyến ở trạng thái cho phép xét hoàn, đã thu thành công, có yêu cầu của khách và lần hoàn chưa có hoặc đã thất bại. |
+| QTV · `TuChoiHoanTien` | Có yêu cầu đang chờ duyệt và chưa tạo giao dịch hoàn tiền. |
 
 Nút xác nhận kết quả mô phỏng nằm trên dòng giao dịch lịch sử. BE trả `CoTheXacNhanKetQuaDemo: true` chỉ khi người gọi là QTV, môi trường cho phép mô phỏng và giao dịch trực tuyến đang chờ đủ điều kiện chốt kết quả. Các trường hợp khác trả `false`. FE tải lại giao dịch và chi tiết đơn sau khi lưu. Bảng trên mô tả thao tác mới, còn yêu cầu gửi lại hợp lệ vẫn tuân theo kết quả `200` đã quy định cho từng endpoint.
 
@@ -420,7 +423,8 @@ type DonVi = DonViNhap & { MaDonVi: Ma };
 | `GET /admin/danh-gia` | QTV | Query `MaSanPham?`, `TrangThai?`, phân trang | `200 Trang<DanhGia>`. |
 | `PATCH /admin/danh-gia/:MaDanhGia` | QTV | `{ TrangThai: 'Hiển thị' \| 'Bị ẩn' }` | `200 DanhGia`. |
 | `GET /admin/danh-muc`, `POST /admin/danh-muc`, `PUT /admin/danh-muc/:MaDanhMuc` | QTV | GET phân trang. POST/PUT dùng `DanhMucNhap`. `MaDanhMucCha: null` cho danh mục gốc. | `200 Trang<DanhMuc>`, `201 DanhMuc`, `200 DanhMuc` tương ứng. |
-| `GET /admin/san-pham`, `POST /admin/san-pham`, `PUT /admin/san-pham/:MaSanPham` | QTV | GET phân trang. POST/PUT dùng `SanPhamNhap`. PUT gửi đầy đủ danh sách ảnh muốn lưu. | `200 Trang<SanPhamQuanTri>`, `201 SanPhamQuanTri`, `200 SanPhamQuanTri`. |
+| `GET /admin/san-pham`, `POST /admin/san-pham`, `PUT /admin/san-pham/:MaSanPham` | QTV | GET phân trang, có thể lọc theo `TrangThai` (`Đang kinh doanh` hoặc `Ngừng kinh doanh`). POST/PUT dùng `SanPhamNhap`. PUT gửi đầy đủ danh sách ảnh muốn lưu. | `200 Trang<SanPhamQuanTri>`, `201 SanPhamQuanTri`, `200 SanPhamQuanTri`. |
+| `DELETE /admin/san-pham/:MaSanPham` | QTV | Mã sản phẩm. | `204` sau khi gỡ món khỏi thực đơn bằng trạng thái `Ngừng kinh doanh`. Các phiên bản và lịch sử đơn vẫn truy xuất được. |
 | `GET /admin/ma-giam-gia`, `POST /admin/ma-giam-gia`, `PUT /admin/ma-giam-gia/:MaDinhDanh` | QTV | GET phân trang. POST/PUT dùng `MaGiamNhap`. `MaSanPhamApDung` tối thiểu một mã. Phần trăm cần trần giảm. | `200 Trang<MaGiam>`, `201 MaGiam`, `200 MaGiam`. |
 | `GET /admin/don-vi-giao-hang`, `POST /admin/don-vi-giao-hang`, `PUT /admin/don-vi-giao-hang/:MaDonVi` | QTV | GET phân trang và `TrangThai?`. POST/PUT dùng `DonViNhap`. | `200 Trang<DonVi>`, `201 DonVi`, `200 DonVi`. |
 

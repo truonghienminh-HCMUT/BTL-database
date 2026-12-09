@@ -28,6 +28,7 @@ import {
   getAdminOrderDetail,
   getAdminOrderTransactions,
   recordAdminCodAdvance,
+  rejectAdminRefund,
 } from '../api/admin-orders-api';
 
 export function AdminOrderDetailPage() {
@@ -43,6 +44,7 @@ export function AdminOrderDetailPage() {
   >(null);
   const [lyDoHuy, setLyDoHuy] = React.useState('');
   const [showCompleteForm, setShowCompleteForm] = React.useState(false);
+  const [showRefundRejectForm, setShowRefundRejectForm] = React.useState(false);
   const [paymentConfirmed, setPaymentConfirmed] = React.useState(false);
 
   useOrderEvents({
@@ -121,6 +123,16 @@ export function AdminOrderDetailPage() {
     onError: handleConflict,
   });
 
+  const rejectRefundMutation = useMutation({
+    mutationFn: () => rejectAdminRefund(maDonHang),
+    onSuccess: (updatedOrder) => {
+      setShowRefundRejectForm(false);
+      queryClient.setQueryData(['admin-order-detail', maDonHang], updatedOrder);
+      refetchAll();
+    },
+    onError: handleConflict,
+  });
+
   const demoResultMutation = useMutation({
     mutationFn: ({
       maGiaoDich,
@@ -157,6 +169,7 @@ export function AdminOrderDetailPage() {
     (shippingMutation.error instanceof SqlApiError ? shippingMutation.error : null) ??
     (codMutation.error instanceof SqlApiError ? codMutation.error : null) ??
     (refundMutation.error instanceof SqlApiError ? refundMutation.error : null) ??
+    (rejectRefundMutation.error instanceof SqlApiError ? rejectRefundMutation.error : null) ??
     (demoResultMutation.error instanceof SqlApiError
       ? demoResultMutation.error
       : null) ??
@@ -188,12 +201,31 @@ export function AdminOrderDetailPage() {
   }
 
   const actions = new Set(order.HanhDongChoPhep);
+  const canCompleteOrder = actions.has('HoanTat');
+  const canApproveRefund = actions.has('TaoHoanTien');
+  const canRejectRefund = actions.has('TuChoiHoanTien');
+  const isResolvingOrder = statusMutation.isPending || refundMutation.isPending || rejectRefundMutation.isPending;
+  const requiresPaymentConfirmation = atShop || order.PhuongThucTT === 'COD';
+  const orderActionsLocked = Boolean(
+    transactions.some((tx) => tx.LoaiGiaoDich === 'Hoàn tiền') ||
+    (order.YeuCauHoanTienLuc && !order.TuChoiHoanTienLuc && order.TrangThaiHienTai !== 'Hoàn tất'),
+  );
+  const refundStatus = transactions.find(
+    (tx) => tx.LoaiGiaoDich === 'Hoàn tiền' && tx.TrangThai !== 'Thất bại',
+  )?.TrangThai;
+  const refundMessage =
+    refundStatus === 'Thành công' ? 'Đã hoàn tiền thành công.'
+      : refundStatus === 'Đang chờ' ? 'Đang chờ xác nhận kết quả giao dịch hoàn tiền.'
+        : order.TuChoiHoanTienLuc || order.TrangThaiHienTai === 'Hoàn tất' ? 'Đã từ chối yêu cầu hoàn tiền.'
+          : order.TrangThaiHienTai === 'Đang chuẩn bị' ? 'Đơn đang được chuẩn bị. Chỉ có thể từ chối yêu cầu ở bước này.'
+            : 'Duyệt hoặc từ chối yêu cầu hoàn tiền trước khi chuyển trạng thái đơn.';
 
   const fallbackError =
     statusMutation.error ??
     shippingMutation.error ??
     codMutation.error ??
     refundMutation.error ??
+    rejectRefundMutation.error ??
     demoResultMutation.error ??
     orderQuery.error;
 
@@ -256,35 +288,62 @@ export function AdminOrderDetailPage() {
             {order.LyDoYeuCauHoanTien && (
               <p>Lý do khách gửi: <strong>{order.LyDoYeuCauHoanTien}</strong></p>
             )}
-            <p className="text-xs text-[var(--text-secondary)]">
-              {transactions.some((tx) => tx.LoaiGiaoDich === 'Hoàn tiền' && tx.TrangThai === 'Thành công')
-                ? 'Đã hoàn tiền thành công cho đơn này.'
-                : transactions.some((tx) => tx.LoaiGiaoDich === 'Hoàn tiền' && tx.TrangThai === 'Đang chờ')
-                  ? 'Đã khởi tạo giao dịch hoàn tiền (đang chờ xác nhận kết quả trong bảng Lịch sử giao dịch).'
-                  : order.TrangThaiHienTai === 'Hoàn tất'
-                    ? 'Đơn đã được xác nhận hoàn tất nên không thể khởi tạo giao dịch hoàn tiền.'
-                    : order.TrangThaiHienTai !== 'Đã hủy'
-                      ? 'Chỉ quản trị viên mới có quyền khởi tạo giao dịch hoàn tiền trước khi xác nhận hoàn tất đơn. Bấm nút bên phải để hủy đơn và tạo giao dịch hoàn tiền.'
-                      : 'Đơn đã hủy và đang chờ quản trị viên khởi tạo giao dịch hoàn tiền.'}
+            <p className="font-medium text-[var(--text-secondary)]">
+              {refundMessage}
             </p>
           </div>
-          {actions.has('TaoHoanTien') && (
-            <Button
-              size="sm"
-              disabled={refundMutation.isPending}
-              onClick={() => refundMutation.mutate()}
-            >
-              {refundMutation.isPending
-                ? 'Đang tạo...'
-                : order.TrangThaiHienTai === 'Đã hủy'
-                  ? 'Tạo giao dịch hoàn tiền'
-                  : 'Hủy đơn & tạo giao dịch hoàn tiền'}
-            </Button>
+          {(canApproveRefund || canRejectRefund) && (
+            <div className="flex flex-wrap gap-2">
+              {canApproveRefund && (
+                <Button
+                  size="sm"
+                  disabled={isResolvingOrder}
+                  onClick={() => {
+                    setShowRefundRejectForm(false);
+                    refundMutation.mutate();
+                  }}
+                >
+                  {refundMutation.isPending
+                    ? 'Đang tạo...'
+                    : order.TrangThaiHienTai === 'Đã hủy'
+                      ? 'Duyệt hoàn tiền'
+                      : 'Duyệt hủy đơn và hoàn tiền'}
+                </Button>
+              )}
+              {canRejectRefund && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={isResolvingOrder}
+                  aria-expanded={showRefundRejectForm}
+                  onClick={() => setShowRefundRejectForm((isOpen) => !isOpen)}
+                >
+                  Từ chối hoàn tiền
+                </Button>
+              )}
+            </div>
+          )}
+          {showRefundRejectForm && canRejectRefund && (
+            <div className="basis-full space-y-3 border-t border-amber-500/40 pt-3">
+              <p>Xác nhận từ chối yêu cầu hoàn tiền. Đơn sẽ giữ nguyên trạng thái hiện tại.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  disabled={isResolvingOrder}
+                  onClick={() => rejectRefundMutation.mutate()}
+                >
+                  Xác nhận từ chối
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setShowRefundRejectForm(false)}>
+                  Quay lại
+                </Button>
+              </div>
+            </div>
           )}
         </section>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className={orderActionsLocked ? 'hidden' : 'flex flex-wrap gap-2'}>
         {actions.has('XacNhanDon') && (
           <Button
             size="sm"
@@ -351,11 +410,12 @@ export function AdminOrderDetailPage() {
           </Button>
         )}
 
-        {actions.has('HoanTat') && (
+        {canCompleteOrder && (
           <Button
             size="sm"
+            disabled={isResolvingOrder}
             onClick={() => {
-              if (atShop || order.PhuongThucTT === 'COD') {
+              if (requiresPaymentConfirmation) {
                 setShowCompleteForm((v) => !v);
               } else {
                 statusMutation.mutate({
@@ -389,21 +449,9 @@ export function AdminOrderDetailPage() {
           </Button>
         )}
 
-        {actions.has('TaoHoanTien') && (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={refundMutation.isPending}
-            onClick={() => refundMutation.mutate()}
-          >
-            {order.TrangThaiHienTai === 'Đã hủy'
-              ? 'Tạo giao dịch hoàn tiền'
-              : 'Hủy đơn & tạo giao dịch hoàn tiền'}
-          </Button>
-        )}
       </div>
 
-      {showShippingForm && (
+      {showShippingForm && !orderActionsLocked && actions.has('PhanCongGiao') && (
         <div className="grid grid-cols-1 gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:grid-cols-3">
           <div className="space-y-1">
             <label className="text-xs text-[var(--text-secondary)]">
@@ -452,28 +500,31 @@ export function AdminOrderDetailPage() {
         </div>
       )}
 
-      {showCompleteForm && (
+      {showCompleteForm && canCompleteOrder && !orderActionsLocked && (
         <div className="space-y-3 rounded-lg border border-[var(--accent-primary)]/40 bg-[var(--bg-card)] p-4 text-sm">
-          <label className="flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              checked={paymentConfirmed}
-              onChange={(e) => setPaymentConfirmed(e.target.checked)}
-            />
-            <span>
-              {atShop ? 'Xác nhận đã thu tiền mặt tại quán ' : 'Xác nhận khách đã nhận hàng và trả cho tài xế '}
-              <strong>{formatVnd(order.TongTienPhaiTra)}</strong>.
-            </span>
-          </label>
+          {requiresPaymentConfirmation && (
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={paymentConfirmed}
+                onChange={(e) => setPaymentConfirmed(e.target.checked)}
+              />
+              <span>
+                {atShop ? 'Xác nhận đã thu tiền mặt tại quán ' : 'Xác nhận khách đã nhận hàng và trả cho tài xế '}
+                <strong>{formatVnd(order.TongTienPhaiTra)}</strong>.
+              </span>
+            </label>
+          )}
           <div className="flex gap-2">
             <Button
               size="sm"
-              disabled={!paymentConfirmed || statusMutation.isPending}
+              disabled={(requiresPaymentConfirmation && !paymentConfirmed) || isResolvingOrder}
               onClick={() =>
                 statusMutation.mutate({
                   TrangThaiDuKien: order.TrangThaiHienTai,
                   TrangThaiSau: 'Hoàn tất',
-                  ...(atShop ? { DaThuTienTaiQuan: true } : { DaTraTienChoTaiXe: true }),
+                  ...(atShop && { DaThuTienTaiQuan: true }),
+                  ...(order.PhuongThucTT === 'COD' && { DaTraTienChoTaiXe: true }),
                 })
               }
             >
@@ -490,7 +541,7 @@ export function AdminOrderDetailPage() {
         </div>
       )}
 
-      {showCancelForm && (
+      {showCancelForm && !orderActionsLocked && actions.has(showCancelForm) && (
         <div className="space-y-3 rounded-lg border border-[var(--danger)]/40 bg-[var(--bg-card)] p-4">
           <p className="text-sm font-medium">
             {showCancelForm === 'GiaoThatBai'

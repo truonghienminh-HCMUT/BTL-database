@@ -197,7 +197,7 @@ export function AdminOrdersPage() {
                           <Badge variant="outline">Đã hoàn tiền</Badge>
                         ) : order.TrangThaiHoanTien === 'Đang chờ' ? (
                           <Badge variant="secondary">Chờ hoàn tiền</Badge>
-                        ) : order.YeuCauHoanTienLuc && order.TrangThaiHienTai !== 'Hoàn tất' ? (
+                        ) : order.YeuCauHoanTienLuc && !order.TuChoiHoanTienLuc && order.TrangThaiHienTai !== 'Hoàn tất' ? (
                           <Badge variant="destructive">Yêu cầu hoàn tiền</Badge>
                         ) : null}
                       </div>

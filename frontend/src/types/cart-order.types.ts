@@ -84,6 +84,7 @@ export interface DonTomTat extends TienDon {
   PhuongThucTT: PhuongThucTT | 'Tiền mặt';
   HinhThucNhan: 'Giao hàng' | 'Tại quán';
   YeuCauHoanTienLuc?: string | null;
+  TuChoiHoanTienLuc?: string | null;
   LyDoYeuCauHoanTien?: string | null;
   TrangThaiHoanTien?: 'Đang chờ' | 'Thành công' | 'Thất bại' | null;
 }
@@ -111,7 +112,8 @@ export type HanhDongQTV =
   | 'BanGiao'
   | 'HoanTat'
   | 'GiaoThatBai'
-  | 'TaoHoanTien';
+  | 'TaoHoanTien'
+  | 'TuChoiHoanTien';
 
 export type HanhDongDon = HanhDongKhach | HanhDongQTV;
 

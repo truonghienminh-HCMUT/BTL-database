@@ -183,6 +183,8 @@ export function MyOrderDetailPage() {
 
   const actions = new Set(order.HanhDongChoPhep);
   const payment = paymentQuery.data;
+  const refundRequestLabel = order.TrangThaiHienTai === 'Đã hủy'
+    ? 'Yêu cầu hoàn tiền' : 'Yêu cầu hủy và hoàn tiền';
 
   return (
     <div className="space-y-6">
@@ -241,7 +243,7 @@ export function MyOrderDetailPage() {
             onClick={() => setShowRefundBox((v) => !v)}
           >
             <RotateCcw className="h-4 w-4" />
-            Yêu cầu hoàn tiền
+            {refundRequestLabel}
           </Button>
         )}
 
@@ -274,9 +276,9 @@ export function MyOrderDetailPage() {
 
       {showRefundBox && actions.has('YeuCauHoanTien') && (
         <div className="space-y-3 rounded-lg border border-[var(--accent-primary)]/40 bg-[var(--bg-card)] p-4">
-          <p className="text-sm font-medium">Gửi yêu cầu hoàn tiền tới quản trị viên (bắt buộc nhập lý do)</p>
+          <p className="text-sm font-medium">{refundRequestLabel} (bắt buộc nhập lý do)</p>
           <p className="text-xs text-[var(--text-secondary)]">
-            Yêu cầu sẽ được gửi để quản trị viên xem xét và khởi tạo giao dịch hoàn tiền (chỉ áp dụng trước khi đơn được xác nhận hoàn tất).
+            Quản trị viên sẽ liên hệ để xác minh và quyết định có hoàn tiền hay không.
           </p>
           <Input
             maxLength={250}
@@ -317,9 +319,11 @@ export function MyOrderDetailPage() {
               ? 'Quản trị viên đã hoàn tất giao dịch hoàn tiền.'
               : payment?.HoanTien?.TrangThai === 'Đang chờ'
                 ? 'Quản trị viên đã khởi tạo giao dịch hoàn tiền và đang chờ xác nhận.'
-                : order.TrangThaiHienTai === 'Hoàn tất'
-                  ? 'Đơn đã được xác nhận hoàn tất nên không thể hoàn tiền.'
-                  : 'Đang chờ quản trị viên xem xét và khởi tạo giao dịch hoàn tiền.'}
+                : order.TuChoiHoanTienLuc || order.TrangThaiHienTai === 'Hoàn tất'
+                  ? 'Quản trị viên đã từ chối yêu cầu hoàn tiền.'
+                  : order.TrangThaiHienTai === 'Đang chuẩn bị'
+                    ? 'Quán đang chuẩn bị đơn. Yêu cầu hoàn tiền chưa thể được xử lý.'
+                    : 'Đang chờ quản trị viên xem xét yêu cầu.'}
           </p>
         </section>
       )}

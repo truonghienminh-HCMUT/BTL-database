@@ -41,9 +41,10 @@ export function updateAdminCategory(
 export function getAdminProducts(
   trang = 1,
   kichThuoc = 50,
+  trangThai: SanPhamQuanTri['TrangThaiKinhDoanh'] | '' = '',
 ): Promise<PaginatedResponse<SanPhamQuanTri>> {
   return api.get('/ban-hang/admin/san-pham', {
-    params: { Trang: trang, KichThuoc: kichThuoc },
+    params: { Trang: trang, KichThuoc: kichThuoc, TrangThai: trangThai || undefined },
   });
 }
 
@@ -63,6 +64,10 @@ export function updateAdminProduct(
     `/ban-hang/admin/san-pham/${encodeURIComponent(maSanPham)}`,
     productBody(payload, photos),
   );
+}
+
+export function removeAdminProduct(maSanPham: string): Promise<void> {
+  return api.delete(`/ban-hang/admin/san-pham/${encodeURIComponent(maSanPham)}`);
 }
 
 function productBody(payload: SanPhamNhap, photos: File[]) {

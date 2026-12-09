@@ -4,6 +4,7 @@ const { fail, route, str, integer, oneOf, id, day, time, now, paging, page, offs
 const { imageBody, parseProductInput, productPhotoUrls, storeProductImages, sendProductImage } = require('./product-images');
 const router = express.Router(), admin = guard('QuanTriVien'), customer = guard('KhachHang');
 const active = ['Hoạt động','Ngừng hoạt động'];
+const productStatuses = ['Đang kinh doanh','Ngừng kinh doanh'];
 const categories = 'MaDanhMuc,TenDanhMuc,MaDanhMucCha,MoTa';
 const productFields = `s.MaSanPham,s.TenSanPham,s.MoTa,s.MaDanhMuc,s.TrangThaiKinhDoanh,
    CASE WHEN t.MaSanPham IS NULL THEN N'Đồ uống' ELSE N'Topping' END LoaiSanPham,
@@ -155,7 +156,7 @@ async function saveProduct(tx, b, ma, creating, photos) {
     if (changing && await row(tx, 'SELECT TOP (1) MaPhienBan FROM dbo.PHIEN_BAN_SAN_PHAM WHERE MaSanPham=@ma', { ma })) fail(57009);
     await save(tx, creating, 'SAN_PHAM', 'MaSanPham', {
         MaSanPham: ma, TenSanPham: str(b.TenSanPham,120), MoTa: str(b.MoTa ?? null,500,true),
-        MaDanhMuc: str(b.MaDanhMuc,20), TrangThaiKinhDoanh: oneOf(b.TrangThaiKinhDoanh,['Đang kinh doanh','Ngừng kinh doanh'])
+        MaDanhMuc: str(b.MaDanhMuc,20), TrangThaiKinhDoanh: oneOf(b.TrangThaiKinhDoanh,productStatuses)
     });
     if (changing) await query(tx, `DELETE dbo.${type === 'Topping' ? 'DO_UONG_PHA_CHE' : 'TOPPING'} WHERE MaSanPham=@ma`, { ma });
     if (type === 'Đồ uống') {
@@ -181,6 +182,12 @@ for (const method of ['post','put']) {
         res.status(creating ? 201 : 200).json(saved);
     }));
 }
+router.delete('/admin/san-pham/:ma', admin, route(async (req, res) => {
+    const ma = str(req.params.ma, 20);
+    const result = await query(null, "UPDATE dbo.SAN_PHAM SET TrangThaiKinhDoanh=N'Ngừng kinh doanh' WHERE MaSanPham=@ma", { ma });
+    if (!result.rowsAffected[0]) fail(57005);
+    res.status(204).end();
+}));
 function localSqlTime(value) {
     const s = str(value, 40);
     if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/.test(s)) fail(57000);
@@ -232,16 +239,18 @@ async function saveShipping(tx, b, ma, creating) {
 }
 for (const r of [
     { path:'danh-muc', pre:'DM', write:saveCategory, fields:categories, from:'FROM dbo.DANH_MUC', by:'TenDanhMuc,MaDanhMuc' },
-    { path:'san-pham', fields:productFields, from:productFrom, by:'s.TenSanPham,s.MaSanPham', out:adminProduct },
+    { path:'san-pham', fields:productFields, from:productFrom, by:'s.TenSanPham,s.MaSanPham', out:adminProduct,
+        status: { column:'s.TrangThaiKinhDoanh', values:productStatuses } },
     { path:'ma-giam-gia', pre:'GG', write:saveDiscount, fields:discountFields, from:'FROM dbo.MA_GIAM_GIA', by:'TenChuongTrinh,MaDinhDanh', out:discountOut },
-    { path:'don-vi-giao-hang', pre:'DV', write:saveShipping, fields:shippingFields, from:'FROM dbo.DON_VI_GIAO_HANG', by:'TenDonVi,MaDonVi', out:shippingOut, status:true }
+    { path:'don-vi-giao-hang', pre:'DV', write:saveShipping, fields:shippingFields, from:'FROM dbo.DON_VI_GIAO_HANG', by:'TenDonVi,MaDonVi', out:shippingOut,
+        status: { column:'TrangThai', values:active } }
 ]) {
     const path = '/admin/' + r.path;
     router.get(path, admin, route(async (req,res) => {
-        const st = r.status && req.query.TrangThai !== undefined ? oneOf(req.query.TrangThai,active) : null;
+        const st = r.status && req.query.TrangThai !== undefined ? oneOf(req.query.TrangThai,r.status.values) : null;
         res.json(await transaction(async tx => {
             const result = await list(tx, paging(req.query), r.fields, r.from,
-                r.status ? '(@st IS NULL OR TrangThai=@st)' : '1=1', r.by, { st });
+                r.status ? `(@st IS NULL OR ${r.status.column}=@st)` : '1=1', r.by, { st });
             if (r.out) for (const [i, item] of result.DanhSach.entries()) result.DanhSach[i] = await r.out(tx, item);
             return result;
         }));

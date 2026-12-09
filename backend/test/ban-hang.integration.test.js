@@ -191,21 +191,41 @@ test('API v1.3 trên SQL Server: phiên, đặt đơn, COD, trực tuyến và q
     const second = await collect();
     await confirm(second,'Thành công');
     await confirm(second,'Thành công');
-    await update(od,'Chờ xác nhận','Đã hủy',{ LyDoHuy:'Thử hoàn tiền' });
+    await update(od,'Chờ xác nhận','Đã xác nhận');
+    await admin.call('POST','/admin/don-hang/' + od + '/hoan-tien',undefined,409);
+    const earlyRequest = (await customer.call('POST','/don-hang/' + od + '/yeu-cau-hoan-tien',{
+        LyDoYeuCauHoanTien:'Đặt nhầm món'
+    })).data;
+    assert.equal(earlyRequest.TrangThaiHienTai,'Đã xác nhận');
+    const lockedConfirmed = (await admin.call('GET', '/admin/don-hang/' + od)).data;
+    assert.deepEqual(lockedConfirmed.HanhDongChoPhep, ['TaoHoanTien', 'TuChoiHoanTien']);
+    await admin.call('PUT', '/admin/don-hang/' + od + '/giao-hang', { MaDonVi: 'DV001', MaVanDon: null }, 409);
     const refund = (await admin.call('POST','/admin/don-hang/' + od + '/hoan-tien',undefined,201)).data;
     assert.equal(refund.MaGiaoDichGoc,second.MaGiaoDich);
     assert.equal(refund.SoTien,online.TongTienPhaiTra);
+    assert.equal(refund.CoTheXacNhanKetQuaDemo,true);
+    const repeatedRefund = (await admin.call('POST','/admin/don-hang/' + od + '/hoan-tien')).data;
+    assert.equal(repeatedRefund.MaGiaoDich,refund.MaGiaoDich);
+    assert.deepEqual((await admin.call('GET', '/admin/don-hang/' + od)).data.HanhDongChoPhep, []);
+    await admin.call('POST', '/admin/don-hang/' + od + '/tu-choi-hoan-tien', undefined, 409);
+    assert.equal((await customer.call('GET','/don-hang/' + od)).data.TrangThaiHienTai,'Đã hủy');
     await confirm(refund,'Thành công');
 
-    // Luồng khách gửi yêu cầu hoàn tiền trước khi quản lý xác nhận hoàn thành đơn
+    // Tạm khóa hoàn tiền khi đang chuẩn bị, mở lại khi đang giao.
     const reqRefundOrder = await checkout('Trực tuyến', false), rrd = reqRefundOrder.MaDonHang;
     const rrdPay = (await customer.call('POST', '/don-hang/' + rrd + '/thanh-toan', undefined, 201)).data;
     await admin.call('POST', '/admin/don-hang/' + rrd + '/giao-dich/' + rrdPay.MaGiaoDich + '/ket-qua-demo', { KetQua: 'Thành công' });
     await update(rrd, 'Chờ xác nhận', 'Đã xác nhận');
     await update(rrd, 'Đã xác nhận', 'Đang chuẩn bị');
     const beforeReq = (await customer.call('GET', '/don-hang/' + rrd)).data;
-    assert.ok(beforeReq.HanhDongChoPhep.includes('YeuCauHoanTien'));
-    assert.ok(!beforeReq.HanhDongChoPhep.includes('TaoHoanTien'));
+    assert.ok(!beforeReq.HanhDongChoPhep.includes('YeuCauHoanTien'));
+    await customer.call('POST', '/don-hang/' + rrd + '/yeu-cau-hoan-tien', { LyDoYeuCauHoanTien: 'Đổi ý' }, 409);
+    await admin.call('POST', '/admin/don-hang/' + rrd + '/hoan-tien', undefined, 409);
+    await admin.call('POST', '/admin/don-hang/' + rrd + '/trang-thai', {
+        TrangThaiDuKien: 'Đang chuẩn bị', TrangThaiSau: 'Đã hủy', LyDoHuy: 'Đổi ý'
+    }, 409);
+    await admin.call('PUT', '/admin/don-hang/' + rrd + '/giao-hang', { MaDonVi: 'DV001', MaVanDon: null });
+    await update(rrd, 'Đang chuẩn bị', 'Đang giao');
     await customer.call('POST', '/admin/don-hang/' + rrd + '/hoan-tien', undefined, 403);
     const afterReq = (await customer.call('POST', '/don-hang/' + rrd + '/yeu-cau-hoan-tien', {
         LyDoYeuCauHoanTien: 'Đổi ý trước khi hoàn tất'
@@ -217,22 +237,41 @@ test('API v1.3 trên SQL Server: phiên, đặt đơn, COD, trực tuyến và q
     assert.equal(txAfterCustomerReq.filter(x => x.LoaiGiaoDich === 'Hoàn tiền').length, 0);
     const adminSeen = (await admin.call('GET', '/admin/don-hang/' + rrd)).data;
     assert.equal(adminSeen.LyDoYeuCauHoanTien, 'Đổi ý trước khi hoàn tất');
-    assert.ok(adminSeen.HanhDongChoPhep.includes('TaoHoanTien'));
+    assert.deepEqual(adminSeen.HanhDongChoPhep, ['TaoHoanTien', 'TuChoiHoanTien']);
+    await admin.call('POST', '/admin/don-hang/' + rrd + '/trang-thai', {
+        TrangThaiDuKien: 'Đang giao', TrangThaiSau: 'Hoàn tất'
+    }, 409);
     const rrdRefund = (await admin.call('POST', '/admin/don-hang/' + rrd + '/hoan-tien', undefined, 201)).data;
     assert.equal(rrdRefund.TrangThai, 'Đang chờ');
     const adminAfterRefundInit = (await admin.call('GET', '/admin/don-hang/' + rrd)).data;
     assert.equal(adminAfterRefundInit.TrangThaiHienTai, 'Đã hủy');
     await admin.call('POST', '/admin/don-hang/' + rrd + '/giao-dich/' + rrdRefund.MaGiaoDich + '/ket-qua-demo', { KetQua: 'Thành công' });
 
-    // Không cho yêu cầu hoàn tiền / tạo hoàn tiền sau khi quản lý đã bấm hoàn tất đơn
+    // Chờ quyết định hoàn tiền trước khi chuyển trạng thái, sau đó có thể tiếp tục đơn bị từ chối.
     const doneOnline = await checkout('Trực tuyến', false), dod = doneOnline.MaDonHang;
     const dodPay = (await customer.call('POST', '/don-hang/' + dod + '/thanh-toan', undefined, 201)).data;
     await admin.call('POST', '/admin/don-hang/' + dod + '/giao-dich/' + dodPay.MaGiaoDich + '/ket-qua-demo', { KetQua: 'Thành công' });
+    await customer.call('POST', '/don-hang/' + dod + '/yeu-cau-hoan-tien', { LyDoYeuCauHoanTien: 'Muốn đổi món' });
+    const lockedWaiting = (await admin.call('GET', '/admin/don-hang/' + dod)).data;
+    assert.deepEqual(lockedWaiting.HanhDongChoPhep, ['TaoHoanTien', 'TuChoiHoanTien']);
+    const blockedConfirmation = (await admin.call('POST', '/admin/don-hang/' + dod + '/trang-thai', {
+        TrangThaiDuKien: 'Chờ xác nhận', TrangThaiSau: 'Đã xác nhận'
+    }, 409)).data;
+    assert.match(blockedConfirmation.thongBao, /duyệt hoặc từ chối yêu cầu hoàn tiền/);
+    await customer.call('POST', '/admin/don-hang/' + dod + '/tu-choi-hoan-tien', undefined, 403);
+    const rejectedOrder = (await admin.call('POST', '/admin/don-hang/' + dod + '/tu-choi-hoan-tien')).data;
+    assert.equal(rejectedOrder.TrangThaiHienTai, 'Chờ xác nhận');
+    assert.ok(rejectedOrder.TuChoiHoanTienLuc);
+    assert.ok(rejectedOrder.HanhDongChoPhep.includes('XacNhanDon'));
+    assert.equal((await customer.call('GET', '/don-hang/' + dod)).data.TuChoiHoanTienLuc, rejectedOrder.TuChoiHoanTienLuc);
+    await admin.call('POST', '/admin/don-hang/' + dod + '/hoan-tien', undefined, 409);
     await update(dod, 'Chờ xác nhận', 'Đã xác nhận');
     await update(dod, 'Đã xác nhận', 'Đang chuẩn bị');
     await admin.call('PUT', '/admin/don-hang/' + dod + '/giao-hang', { MaDonVi: 'DV001', MaVanDon: null });
     await update(dod, 'Đang chuẩn bị', 'Đang giao');
     await update(dod, 'Đang giao', 'Hoàn tất');
+    const refusedPayment = (await customer.call('GET', '/don-hang/' + dod + '/thanh-toan')).data;
+    assert.equal(refusedPayment.HoanTien, null);
     await customer.call('POST', '/don-hang/' + dod + '/yeu-cau-hoan-tien', { LyDoYeuCauHoanTien: 'Quá muộn' }, 409);
     await admin.call('POST', '/admin/don-hang/' + dod + '/hoan-tien', undefined, 409);
 
@@ -359,6 +398,25 @@ test('API v1.3 trên SQL Server: phiên, đặt đơn, COD, trực tuyến và q
         ...product, HinhAnh:updated.HinhAnh
     })).data;
     assert.deepEqual(edited.HinhAnh, updated.HinhAnh);
+
+    const removeProduct = '/admin/san-pham/SP001';
+    await customer.call('DELETE', removeProduct, undefined, 403);
+    await admin.call('DELETE', removeProduct, undefined, 204);
+    await admin.call('DELETE', removeProduct, undefined, 204);
+    await visitor.call('GET', '/san-pham/SP001', undefined, 404);
+    const availableMenu = (await visitor.call('GET', '/thuc-don?KichThuoc=100')).data;
+    assert.ok(!availableMenu.DanhSach.some(item => item.MaSanPham === 'SP001'));
+    const productList = '/admin/san-pham?KichThuoc=100&TrangThai=';
+    const sellingProducts = (await admin.call('GET', productList + encodeURIComponent('Đang kinh doanh'))).data;
+    const stoppedProducts = (await admin.call('GET', productList + encodeURIComponent('Ngừng kinh doanh'))).data;
+    assert.ok(!sellingProducts.DanhSach.some(item => item.MaSanPham === 'SP001'));
+    assert.ok(stoppedProducts.DanhSach.some(item => item.MaSanPham === 'SP001'));
+    const previousOrder = (await outsider.call('GET', '/don-hang/' + counterId)).data;
+    assert.deepEqual(previousOrder.ChiTiet.find(line => line.MaPhienBan === 'PB001'), drinkLine);
+
+    await admin.call('DELETE', '/admin/san-pham/' + sp, undefined, 204);
+    await admin.call('PUT', '/admin/san-pham/' + sp, { ...product, HinhAnh: updated.HinhAnh });
+    await visitor.call('GET', '/san-pham/' + sp);
     const ship = { TenDonVi:'Test giao',Email:null,TrangThai:'Hoạt động',SoDienThoai:['0900000002'] };
     const dv = (await admin.call('POST','/admin/don-vi-giao-hang',ship,201)).data.MaDonVi;
     await admin.call('PUT','/admin/don-vi-giao-hang/' + dv,{ ...ship,TrangThai:'Ngừng hoạt động' });

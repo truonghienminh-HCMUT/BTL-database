@@ -10,6 +10,8 @@ const [waiting, confirmed, preparing, delivering, complete, canceled] = states;
 const paid = 'Thành công', pending = 'Đang chờ', failed = 'Thất bại';
 const collection = 'Thu tiền', refund = 'Hoàn tiền', online = 'Trực tuyến';
 const atShop = 'Tại quán';
+const beforePreparation = [waiting, confirmed];
+const refundableOrderStates = [...beforePreparation, delivering, canceled];
 const demo = () => process.env.PAYMENT_DEMO === 'true';
 const details = `MaGioHang,GhiChuChung,LyDoHuy,MaGiamGia,MaDonVi,MaVanDon,TenNguoiNhan,SDTNguoiNhan,
     SoNhaViTriNhan,DuongNhan,PhuongXaNhan,TinhThanhPhoNhan,ViTriTaiQuan`;
@@ -31,22 +33,33 @@ async function getOrder(tx, req, isAdmin, lock = false) {
     return { order, customerId, payments, shipping, codReady: schema.Col !== null };
 }
 const find = (s, kind, status) => s.payments.find(g => g.LoaiGiaoDich === kind && (!status || g.TrangThai === status));
+function hasOpenRefundRequest(order) {
+    return Boolean(order.YeuCauHoanTienLuc && !order.TuChoiHoanTienLuc && order.TrangThaiHienTai !== complete);
+}
 function actions(s, isAdmin) {
     const d = s.order, st = d.TrangThaiHienTai, isOnline = d.PhuongThucTT === online;
     const hasPayment = find(s, collection, paid), pendingPayment = find(s, collection, pending);
+    const canRefund = isOnline && hasPayment && !pendingPayment && refundableOrderStates.includes(st)
+        && !find(s, refund, paid) && !find(s, refund, pending);
     const activeShipping = s.shipping?.TrangThai === 'Hoạt động';
     const list = [];
     if (!isAdmin) {
         if (st === waiting && !hasPayment && !pendingPayment) list.push('HuyDon');
         if (demo() && isOnline && [waiting, confirmed, preparing].includes(st) && !hasPayment && !pendingPayment)
             list.push(find(s, collection, failed) ? 'ThuLaiThanhToan' : 'BatDauThanhToan');
-        if (isOnline && hasPayment && st !== complete
-            && !find(s, refund, paid) && !find(s, refund, pending) && !d.YeuCauHoanTienLuc)
+        if (canRefund && (!d.YeuCauHoanTienLuc || (st === canceled && d.TuChoiHoanTienLuc)))
             list.push('YeuCauHoanTien');
     } else {
+        const openRequest = hasOpenRefundRequest(d), refundPayment = find(s, refund);
+        if (openRequest || refundPayment) {
+            if (demo() && canRefund && openRequest) list.push('TaoHoanTien');
+            if (openRequest && !refundPayment) list.push('TuChoiHoanTien');
+            return list;
+        }
         if (st === waiting) list.push('XacNhanDon');
         if (st === confirmed) list.push('BatDauChuanBi');
-        if ([waiting, confirmed, preparing].includes(st) && !pendingPayment) list.push('HuyDon');
+        if (!pendingPayment && (beforePreparation.includes(st) || (!isOnline && st === preparing)))
+            list.push('HuyDon');
         if (d.HinhThucNhan === atShop) {
             if (st === preparing) list.push('HoanTat');
             return list;
@@ -60,8 +73,6 @@ function actions(s, isAdmin) {
             list.push('GiaoThatBai');
             if (hasPayment) list.push('HoanTat');
         }
-        if (demo() && st !== complete && isOnline && hasPayment && !find(s, refund, paid) && !find(s, refund, pending))
-            list.push('TaoHoanTien');
     }
     return list;
 }
@@ -83,6 +94,7 @@ async function detail(tx, s, isAdmin) {
         SELECT STTTrongDon,TrangThaiTruoc,TrangThaiSau,ThoiDiemThayDoi,GhiChu FROM dbo.LICH_SU_TRANG_THAI
         WHERE MaDonHang=@d ORDER BY STTTrongDon;`, params);
     const result = { ...d, ThoiDiemDat: time(d.ThoiDiemDat), YeuCauHoanTienLuc: time(d.YeuCauHoanTienLuc),
+        TuChoiHoanTienLuc: time(d.TuChoiHoanTienLuc),
         ChiTiet: record.recordsets[0],
         LichSu: record.recordsets[1].map(x => ({ ...x, ThoiDiemThayDoi: time(x.ThoiDiemThayDoi) })),
         HanhDongChoPhep: actions(s, isAdmin) };
@@ -136,18 +148,34 @@ router.post('/don-hang/:d/huy', customer, route(async (req, res) => {
     emitOrderEvent({ MaDonHang: result.body.MaDonHang, MaKhachHang: result.customerId, Loai: 'TrangThai' });
     res.json(result.body);
 }));
+function checkRefundOrderState(order) {
+    if (order.TrangThaiHienTai === preparing) fail(57007, 'Quán đang chuẩn bị đơn, chưa thể xử lý hoàn tiền.');
+    if (order.TrangThaiHienTai === complete) fail(57007, 'Đơn đã hoàn tất, không thể hoàn tiền.');
+}
 router.post('/don-hang/:d/yeu-cau-hoan-tien', customer, route(async (req, res) => {
     const reason = str(req.body?.LyDoYeuCauHoanTien, 250);
     const result = await transaction(async tx => {
         const s = await getOrder(tx, req, false, true);
-        if (s.order.TrangThaiHienTai === complete) fail(57007, 'Đơn đã hoàn tất, không thể yêu cầu hoàn tiền.');
+        checkRefundOrderState(s.order);
         if (!actions(s, false).includes('YeuCauHoanTien')) fail(57007);
         await query(tx, `UPDATE dbo.DON_HANG
-            SET YeuCauHoanTienLuc=${now}, LyDoYeuCauHoanTien=@reason
+            SET YeuCauHoanTienLuc=${now}, LyDoYeuCauHoanTien=@reason, TuChoiHoanTienLuc=NULL
             WHERE MaDonHang=@d`, { d: s.order.MaDonHang, reason });
         return { body: await detail(tx, await getOrder(tx, req, false), false), customerId: s.customerId };
     });
     emitOrderEvent({ MaDonHang: result.body.MaDonHang, MaKhachHang: result.customerId, Loai: 'ThanhToan' });
+    res.json(result.body);
+}));
+router.post('/admin/don-hang/:d/tu-choi-hoan-tien', admin, route(async (req, res) => {
+    const result = await transaction(async tx => {
+        const s = await getOrder(tx, req, true, true);
+        if (s.order.TuChoiHoanTienLuc) return { body: await detail(tx, s, true) };
+        if (!actions(s, true).includes('TuChoiHoanTien')) fail(57007, 'Yêu cầu hoàn tiền này đã được xử lý hoặc không còn chờ duyệt.');
+        await query(tx, `UPDATE dbo.DON_HANG SET TuChoiHoanTienLuc=${now} WHERE MaDonHang=@d`, { d: s.order.MaDonHang });
+        return { body: await detail(tx, await getOrder(tx, req, true), true), customerId: s.customerId };
+    });
+    if (result.customerId)
+        emitOrderEvent({ MaDonHang: result.body.MaDonHang, MaKhachHang: result.customerId, Loai: 'ThanhToan' });
     res.json(result.body);
 }));
 router.post('/admin/don-hang/:d/trang-thai', admin, route(async (req, res) => {
@@ -158,6 +186,8 @@ router.post('/admin/don-hang/:d/trang-thai', admin, route(async (req, res) => {
     const result = await transaction(async tx => {
         const s = await getOrder(tx, req, true, true);
         const act = next === canceled ? (expected === delivering ? 'GiaoThatBai' : 'HuyDon') : map[next];
+        if (hasOpenRefundRequest(s.order) && !find(s, refund))
+            fail(57007, 'Hãy duyệt hoặc từ chối yêu cầu hoàn tiền trước khi chuyển trạng thái đơn.');
         if (s.order.TrangThaiHienTai !== expected || !actions(s, true).includes(act)) fail(57007);
         const codDone = next === complete && s.order.PhuongThucTT === 'COD';
         const shopDone = next === complete && s.order.HinhThucNhan === atShop;
@@ -221,12 +251,14 @@ for (const [path, isAdmin, mode] of [
         const result = await transaction(async tx => {
             let s = await getOrder(tx, req, isAdmin, true);
             const cod = mode === 'cod', kind = mode === 'refund' ? refund : collection;
-            if (kind === refund && s.order.TrangThaiHienTai === complete) fail(57007, 'Đơn đã hoàn tất, không thể hoàn tiền.');
+            if (kind === refund) checkRefundOrderState(s.order);
             if (s.order.PhuongThucTT !== (cod ? 'COD' : online)) fail(57007);
             if (cod && !s.codReady) fail(57010);
             if (!cod && !demo()) fail(57010);
             const existing = find(s, kind, paid) ?? (!cod ? find(s, kind, pending) : null);
             if (existing) return { status: 200, body: publicPayment(existing, isAdmin && canResolve(s, existing)) };
+            if (kind === refund && !hasOpenRefundRequest(s.order))
+                fail(57007, s.order.TuChoiHoanTienLuc ? 'Yêu cầu hoàn tiền đã bị từ chối.' : 'Khách hàng chưa gửi yêu cầu hoàn tiền cho đơn này.');
             const possible = actions(s, isAdmin);
             const required = cod ? ['GhiUngCOD'] : kind === refund ? ['TaoHoanTien'] : ['BatDauThanhToan','ThuLaiThanhToan'];
             if (!required.some(a => possible.includes(a))) fail(57007);

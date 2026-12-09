@@ -100,6 +100,10 @@ export function createAdminRefund(maDonHang: string): Promise<GiaoDich> {
   );
 }
 
+export function rejectAdminRefund(maDonHang: string): Promise<ChiTietDonQuanTri> {
+  return api.post(`/ban-hang/admin/don-hang/${encodeURIComponent(maDonHang)}/tu-choi-hoan-tien`);
+}
+
 export function confirmDemoPaymentResult(
   maDonHang: string,
   maGiaoDich: string,

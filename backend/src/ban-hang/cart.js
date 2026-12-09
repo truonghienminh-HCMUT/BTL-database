@@ -153,12 +153,13 @@ function readQuote(proof, u, g) {
     return data;
 }
 const summaryFields = `MaDonHang,ThoiDiemDat,TrangThaiHienTai,HinhThucNhan,PhuongThucTT,TongTienHang,SoTienGiamGia,
-    TongTienHang-SoTienGiamGia AS TienMonSauGiam,PhiGiaoHang,TongTienPhaiTra,YeuCauHoanTienLuc,LyDoYeuCauHoanTien`;
+    TongTienHang-SoTienGiamGia AS TienMonSauGiam,PhiGiaoHang,TongTienPhaiTra,YeuCauHoanTienLuc,LyDoYeuCauHoanTien,TuChoiHoanTienLuc`;
 function summary(rec) {
     const result = Object.fromEntries(['MaDonHang','ThoiDiemDat','TrangThaiHienTai','HinhThucNhan','PhuongThucTT','TongTienHang',
         'SoTienGiamGia','TienMonSauGiam','PhiGiaoHang','TongTienPhaiTra','YeuCauHoanTienLuc','LyDoYeuCauHoanTien'].map(k => [k, rec[k]]));
     result.ThoiDiemDat = time(rec.ThoiDiemDat);
     result.YeuCauHoanTienLuc = time(rec.YeuCauHoanTienLuc);
+    result.TuChoiHoanTienLuc = time(rec.TuChoiHoanTienLuc);
     return result;
 }
 async function saveOrder(tx, params) {

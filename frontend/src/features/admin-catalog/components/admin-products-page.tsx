@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, X } from 'lucide-react';
+import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import * as React from 'react';
 
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button';
+import { ConfirmModal } from '../../../components/ui/confirm-modal';
 import { ErrorBanner } from '../../../components/ui/error-banner';
 import { Input } from '../../../components/ui/input';
 import {
@@ -21,11 +22,13 @@ import {
   createAdminProduct,
   getAdminCategories,
   getAdminProducts,
+  removeAdminProduct,
   updateAdminProduct,
 } from '../api/admin-catalog-api';
 
 const imageFormats = ['image/jpeg', 'image/png', 'image/webp'];
 const megabyte = 1024 * 1024;
+type ProductStatusFilter = SanPhamQuanTri['TrangThaiKinhDoanh'] | '';
 
 function imageKey(file: File) {
   return `${file.name}:${file.size}:${file.lastModified}`;
@@ -55,6 +58,7 @@ export function AdminProductsPage() {
   const queryClient = useQueryClient();
   const [editing, setEditing] = React.useState<SanPhamQuanTri | null>(null);
   const [showForm, setShowForm] = React.useState(false);
+  const [removing, setRemoving] = React.useState<SanPhamQuanTri | null>(null);
 
   const [tenSanPham, setTenSanPham] = React.useState('');
   const [maDanhMuc, setMaDanhMuc] = React.useState('');
@@ -73,17 +77,27 @@ export function AdminProductsPage() {
   const imageUrls = hinhAnhText.split('\n').map((url) => url.trim()).filter(Boolean);
 
   const [trang, setTrang] = React.useState(1);
+  const [statusFilter, setStatusFilter] = React.useState<ProductStatusFilter>('Đang kinh doanh');
   const kichThuoc = 20;
 
   const productsQuery = useQuery({
-    queryKey: ['admin-products', trang],
-    queryFn: () => getAdminProducts(trang, kichThuoc),
+    queryKey: ['admin-products', trang, statusFilter],
+    queryFn: () => getAdminProducts(trang, kichThuoc, statusFilter),
   });
 
   const categoriesQuery = useQuery({
     queryKey: ['admin-categories'],
     queryFn: () => getAdminCategories(1, 100),
   });
+
+  function refreshProductLists() {
+    queryClient.invalidateQueries({ queryKey: ['admin-products'] });
+    queryClient.invalidateQueries({ queryKey: ['products'] });
+    queryClient.invalidateQueries({ queryKey: ['public-menu'] });
+    queryClient.invalidateQueries({ queryKey: ['public-product'] });
+    queryClient.invalidateQueries({ queryKey: ['counter-menu'] });
+    queryClient.invalidateQueries({ queryKey: ['cart'] });
+  }
 
   const saveMutation = useMutation({
     mutationFn: () => {
@@ -113,14 +127,21 @@ export function AdminProductsPage() {
         : createAdminProduct(payload, localPhotos);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-products'] });
-      queryClient.invalidateQueries({ queryKey: ['products'] });
-      queryClient.invalidateQueries({ queryKey: ['public-menu'] });
-      queryClient.invalidateQueries({ queryKey: ['public-product'] });
-      queryClient.invalidateQueries({ queryKey: ['counter-menu'] });
+      refreshProductLists();
       setLocalPhotos([]);
       setShowForm(false);
       setEditing(null);
+    },
+  });
+
+  const removeMutation = useMutation({
+    mutationFn: removeAdminProduct,
+    onSuccess: () => {
+      if (statusFilter === 'Đang kinh doanh' && productsQuery.data?.DanhSach.length === 1) {
+        setTrang((current) => Math.max(1, current - 1));
+      }
+      setRemoving(null);
+      refreshProductLists();
     },
   });
 
@@ -197,6 +218,7 @@ export function AdminProductsPage() {
   const err =
     (saveMutation.error instanceof SqlApiError ? saveMutation.error : null) ??
     (productsQuery.error instanceof SqlApiError ? productsQuery.error : null);
+  const removeError = removeMutation.error instanceof SqlApiError ? removeMutation.error : null;
 
   return (
     <div className="space-y-6">
@@ -207,10 +229,25 @@ export function AdminProductsPage() {
             Quản lý đồ uống pha chế, topping, hình ảnh và trạng thái kinh doanh.
           </p>
         </div>
-        <Button size="sm" onClick={openCreate} disabled={saveMutation.isPending}>
-          <Plus className="h-4 w-4" />
-          Thêm sản phẩm
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Lọc sản phẩm theo trạng thái kinh doanh"
+            className="h-9 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
+            value={statusFilter}
+            onChange={(event) => {
+              setStatusFilter(event.target.value as ProductStatusFilter);
+              setTrang(1);
+            }}
+          >
+            <option value="Đang kinh doanh">Đang kinh doanh</option>
+            <option value="Ngừng kinh doanh">Ngừng kinh doanh</option>
+            <option value="">Tất cả trạng thái</option>
+          </select>
+          <Button size="sm" onClick={openCreate} disabled={saveMutation.isPending}>
+            <Plus className="h-4 w-4" />
+            Thêm sản phẩm
+          </Button>
+        </div>
       </div>
 
       <ErrorBanner
@@ -383,6 +420,13 @@ export function AdminProductsPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
+            {list.length === 0 && !productsQuery.isError && (
+              <TableRow>
+                <TableCell colSpan={7} className="py-10 text-center text-[var(--text-secondary)]">
+                  {productsQuery.isLoading ? 'Đang tải sản phẩm...' : 'Không có sản phẩm ở trạng thái này.'}
+                </TableCell>
+              </TableRow>
+            )}
             {list.map((p) => (
               <TableRow key={p.MaSanPham}>
                 <TableCell>
@@ -410,10 +454,26 @@ export function AdminProductsPage() {
                   </Badge>
                 </TableCell>
                 <TableCell className="text-right">
-                  <Button variant="outline" size="sm" onClick={() => openEdit(p)} disabled={saveMutation.isPending}>
-                    <Pencil className="h-3.5 w-3.5" />
-                    Sửa
-                  </Button>
+                  <div className="inline-flex items-center gap-1.5">
+                    <Button variant="outline" size="sm" onClick={() => openEdit(p)} disabled={saveMutation.isPending}>
+                      <Pencil className="h-3.5 w-3.5" />
+                      Sửa
+                    </Button>
+                    {p.TrangThaiKinhDoanh === 'Đang kinh doanh' && (
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        disabled={saveMutation.isPending || removeMutation.isPending || (showForm && editing?.MaSanPham === p.MaSanPham)}
+                        onClick={() => {
+                          removeMutation.reset();
+                          setRemoving(p);
+                        }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Xóa món
+                      </Button>
+                    )}
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
@@ -444,6 +504,22 @@ export function AdminProductsPage() {
           </Button>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(removing)}
+        title="Xóa món khỏi thực đơn"
+        description={removing
+          ? `Món “${removing.TenSanPham}” sẽ chuyển sang Ngừng kinh doanh. Bạn có thể mở bán lại trong danh sách Ngừng kinh doanh.`
+          : ''}
+        confirmLabel="Xóa món"
+        isLoading={removeMutation.isPending}
+        errorMessage={removeError?.message ?? removeMutation.error?.message}
+        errorCode={removeError?.code}
+        onConfirm={() => removing && removeMutation.mutate(removing.MaSanPham)}
+        onCancel={() => {
+          if (!removeMutation.isPending) setRemoving(null);
+        }}
+      />
     </div>
   );
 }
