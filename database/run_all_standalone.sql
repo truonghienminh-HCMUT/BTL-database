@@ -1849,6 +1849,9 @@ BEGIN
             IF @Ngoai=0 COMMIT;
             RETURN;
         END;
+        IF NOT EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM WITH (UPDLOCK,HOLDLOCK)
+                       WHERE MaSanPham=@SanPhamCu AND MaPhienBan<>@MaPhienBan AND DaXoa=0)
+            THROW 52015, N'Sản phẩm phải giữ ít nhất một phiên bản.', 1;
 
         DECLARE @CoTrongDon bit = 0;
         IF EXISTS (SELECT 1 FROM dbo.CHI_TIET_DON_HANG WITH (HOLDLOCK) WHERE MaPhienBan=@MaPhienBan)
@@ -1883,9 +1886,6 @@ BEGIN
             DECLARE @Loi nvarchar(2048)=CONCAT(N'Phiên bản đã nằm trong ',@SoGio,N' giỏ, gồm ',@SoGioHoatDong,N' giỏ đang hoạt động.');
             THROW 52014,@Loi,1;
         END;
-        IF NOT EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM WITH (UPDLOCK,HOLDLOCK)
-                       WHERE MaSanPham=@SanPhamCu AND MaPhienBan<>@MaPhienBan AND DaXoa=0)
-            THROW 52015, N'Sản phẩm phải giữ ít nhất một phiên bản.', 1;
         DELETE dbo.PHIEN_BAN_SAN_PHAM WHERE MaPhienBan=@MaPhienBan;
         IF @Ngoai=0 COMMIT;
     END TRY
@@ -3089,6 +3089,21 @@ BEGIN CATCH
     IF @@TRANCOUNT>0 ROLLBACK;
     THROW;
 END CATCH;
+GO
+DECLARE @CheDoXoa INT = 0;
+WHILE @CheDoXoa<=1
+BEGIN
+    BEGIN TRAN;
+    BEGIN TRY
+        EXEC dbo.sp_XoaPhienBan N'PB014', @XoaMem=@CheDoXoa;
+        THROW 52999,N'Phiên bản cuối đã được tham chiếu phải bị chặn ở cả hai chế độ xóa.',1;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT>0 ROLLBACK;
+        IF ERROR_NUMBER()<>52015 THROW;
+    END CATCH;
+    SET @CheDoXoa+=1;
+END;
 GO
 PRINT N'PASS CRUD 2A';
 GO

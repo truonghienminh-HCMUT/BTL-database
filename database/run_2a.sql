@@ -183,6 +183,9 @@ BEGIN
             IF @Ngoai=0 COMMIT;
             RETURN;
         END;
+        IF NOT EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM WITH (UPDLOCK,HOLDLOCK)
+                       WHERE MaSanPham=@SanPhamCu AND MaPhienBan<>@MaPhienBan AND DaXoa=0)
+            THROW 52015, N'Sản phẩm phải giữ ít nhất một phiên bản.', 1;
 
         DECLARE @CoTrongDon bit = 0;
         IF EXISTS (SELECT 1 FROM dbo.CHI_TIET_DON_HANG WITH (HOLDLOCK) WHERE MaPhienBan=@MaPhienBan)
@@ -217,9 +220,6 @@ BEGIN
             DECLARE @Loi nvarchar(2048)=CONCAT(N'Phiên bản đã nằm trong ',@SoGio,N' giỏ, gồm ',@SoGioHoatDong,N' giỏ đang hoạt động.');
             THROW 52014,@Loi,1;
         END;
-        IF NOT EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM WITH (UPDLOCK,HOLDLOCK)
-                       WHERE MaSanPham=@SanPhamCu AND MaPhienBan<>@MaPhienBan AND DaXoa=0)
-            THROW 52015, N'Sản phẩm phải giữ ít nhất một phiên bản.', 1;
         DELETE dbo.PHIEN_BAN_SAN_PHAM WHERE MaPhienBan=@MaPhienBan;
         IF @Ngoai=0 COMMIT;
     END TRY

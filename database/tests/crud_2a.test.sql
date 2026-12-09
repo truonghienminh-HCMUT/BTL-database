@@ -220,5 +220,20 @@ BEGIN CATCH
     THROW;
 END CATCH;
 GO
+DECLARE @CheDoXoa INT = 0;
+WHILE @CheDoXoa<=1
+BEGIN
+    BEGIN TRAN;
+    BEGIN TRY
+        EXEC dbo.sp_XoaPhienBan N'PB014', @XoaMem=@CheDoXoa;
+        THROW 52999,N'Phiên bản cuối đã được tham chiếu phải bị chặn ở cả hai chế độ xóa.',1;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT>0 ROLLBACK;
+        IF ERROR_NUMBER()<>52015 THROW;
+    END CATCH;
+    SET @CheDoXoa+=1;
+END;
+GO
 PRINT N'PASS CRUD 2A';
 GO

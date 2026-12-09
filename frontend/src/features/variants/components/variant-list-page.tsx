@@ -353,7 +353,7 @@ export function VariantListPage() {
                 </p>
                 {!deletingVariant.CoTheXoa && (
                   <p className="text-sm text-[var(--text-secondary)]">
-                    Phiên bản đã dùng trong đơn hoặc giỏ sẽ được ẩn và bỏ khỏi các giỏ đang hoạt động.
+                    Nếu món còn phiên bản khác, phiên bản đã dùng trong đơn hoặc giỏ sẽ được ẩn và gỡ khỏi các giỏ đang hoạt động.
                   </p>
                 )}
                 <div className="space-y-1.5 text-sm">

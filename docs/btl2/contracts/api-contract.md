@@ -110,7 +110,7 @@ Mỗi phần tử có các cột `XepHang`, `MaSanPham`, `TenSanPham`, `TenDanhM
 
 Mỗi phần tử có `MaPhienBan`, `MaSanPham`, `TenSanPham`, `TenPhienBan`, `MaDanhMuc`, `TenDanhMuc`, `GiaBanHienTai`, `TrangThaiKhaDung`, `DungTichMl`, `KhoiLuongG`, `LoaiSanPham` và `CoTheXoa`. Danh sách bỏ qua phiên bản đã xóa mềm. `CoTheXoa` là boolean cho biết phiên bản đủ điều kiện xóa hẳn tại thời điểm truy vấn.
 
-A7 nhận tùy chọn `{ XacNhan: string }` là tên sản phẩm. Sau khi xác nhận khớp, backend truyền `@XoaMem=1` vào `sp_XoaPhienBan`. Thủ tục xóa hẳn phiên bản chưa được dùng nếu sản phẩm còn phiên bản khác. Nếu phiên bản có tham chiếu đơn hoặc giỏ, thủ tục gỡ các dòng liên quan khỏi giỏ hoạt động và ẩn phiên bản, đồng thời giữ lịch sử. Trường hợp chưa được dùng và là phiên bản cuối vẫn trả `52015`.
+A7 nhận tùy chọn `{ XacNhan: string }` là tên sản phẩm. Sau khi xác nhận khớp, backend truyền `@XoaMem=1` vào `sp_XoaPhienBan`. Cả xóa hẳn và xóa mềm đều trả `52015` với phiên bản cuối của sản phẩm. Khi còn phiên bản khác, thủ tục xóa hẳn phiên bản chưa được dùng hoặc xóa mềm phiên bản có tham chiếu sau khi xác nhận. Xóa mềm gỡ các dòng liên quan khỏi giỏ hoạt động và giữ lịch sử.
 
 Từ khóa tìm theo nghĩa đen trên tên sản phẩm hoặc tên phiên bản. Chọn danh mục cha lấy cả các cấp con. `SapXepTheo` nhận `Ten`, `Gia`, `DanhMuc`, còn `Chieu` nhận `ASC`, `DESC`. Khi bằng nhau ở cột sắp xếp, dùng `MaPhienBan` tăng dần. Các lỗi nghiệp vụ gồm `55001` (khoảng giá), `55002` (cột sắp xếp), `55003` (chiều sắp xếp), `55004` (trạng thái) và `55005` (danh mục không tồn tại).
 
