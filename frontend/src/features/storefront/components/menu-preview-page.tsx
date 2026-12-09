@@ -13,6 +13,7 @@ import type { DanhMucBanHang, LoaiSanPhamBanHang, Mon } from '../../../types/sto
 import { getPublicCategories, getPublicMenu } from '../api/storefront-api';
 import { ProductImage } from './product-image';
 import { StorefrontHero } from './storefront-hero';
+import { StorefrontVouchers } from './storefront-vouchers';
 
 const pageSize = 12;
 
@@ -169,6 +170,7 @@ function MenuPreviewContent({ keyword, clearKeyword }: { keyword: string; clearK
       </nav>
 
       <StorefrontHero />
+      <StorefrontVouchers />
 
       <section id="thuc-don" className="coffee-catalog" aria-labelledby="coffee-menu-title">
         <div className="coffee-catalog-heading">

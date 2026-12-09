@@ -36,3 +36,5 @@ GO
 -- 2C điều phối test chung. File này include run_1a_tests.sql đúng một lần (xem README).
 :r "$(ProjectRoot)\database\tests\run_all_tests.sql"
 GO
+
+:r "$(ProjectRoot)\database\schema\extend_storefront.sql"

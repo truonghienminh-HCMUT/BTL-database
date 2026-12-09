@@ -3,6 +3,8 @@ const { createHmac, createHash, timingSafeEqual } = require('node:crypto');
 const { guard } = require('./auth');
 const { fail, route, str, integer, oneOf, token, id, time, now, query, row, rows, transaction } = require('./common');
 
+const { emitOrderEvent } = require('./order-events');
+const { activeVoucher } = require('./vouchers');
 const router = express.Router();
 const quoteKey = token();
 const methods = ['COD', 'Trực tuyến'];
@@ -49,6 +51,16 @@ async function addToppings(tx, g, parent, toppings) {
              VALUES(@g,@seq,@parent,@count,@ma)`, { g, seq: ++maxLine, parent, count, ma });
     }
 }
+async function addCartLine(tx, g, seq, b) {
+    const count = integer(b.SoLuong), ma = str(b.MaPhienBan, 20);
+    const toppings = toppingList(b.Topping === undefined ? [] : b.Topping, count);
+    const v = await variant(tx, ma);
+    if (v.IsTopping && toppings.length) fail(57002);
+    await query(tx, `INSERT dbo.CHI_TIET_GIO_HANG(MaGioHang,STTDong,SoLuong,MaPhienBan,GhiChuTuyChinh)
+        VALUES(@g,@seq,@count,@ma,@note)`, { g, seq, count, ma, note: str(b.GhiChuTuyChinh ?? null, 250, true) });
+    await addToppings(tx, g, seq, toppings);
+    return seq + toppings.length + 1;
+}
 async function editCart(tx, req) {
     const b = req.body ?? {}, u = req.user.MaNguoiDung;
     await lockCustomer(tx, u);
@@ -56,19 +68,13 @@ async function editCart(tx, req) {
     let g = c.MaGioHang;
     if (req.method === 'POST') {
         if (b.MaGioHang !== undefined && str(b.MaGioHang, 20) !== g) fail(57006);
-        const count = integer(b.SoLuong), ma = str(b.MaPhienBan, 20);
-        const toppings = toppingList(b.Topping === undefined ? [] : b.Topping, count);
-        const v = await variant(tx, ma);
-        if (v.IsTopping && toppings.length) fail(57002);
         if (!g) {
             g = id('GH');
             await query(tx, `INSERT dbo.GIO_HANG(MaGioHang,MaKhachHang,ThoiDiemTao,ThoiDiemCapNhat,TrangThai)
                 VALUES(@g,@u,${now},${now},N'Đang hoạt động')`, { g, u });
         }
         const seq = (c.DanhSach.at(-1)?.STTDong ?? 0) + 1;
-        await query(tx, `INSERT dbo.CHI_TIET_GIO_HANG(MaGioHang,STTDong,SoLuong,MaPhienBan,GhiChuTuyChinh)
-            VALUES(@g,@seq,@count,@ma,@note)`, { g, seq, count, ma, note: str(b.GhiChuTuyChinh ?? null, 250, true) });
-        await addToppings(tx, g, seq, toppings);
+        await addCartLine(tx, g, seq, b);
     } else {
         if (str(req.method === 'DELETE' ? req.query.MaGioHang : b.MaGioHang, 20) !== g) fail(57006);
         const seq = integer(req.params.seq), main = c.DanhSach.find(d => d.STTDong === seq);
@@ -116,9 +122,7 @@ async function calculate(tx, u, input) {
             ELSE IIF(ROUND(CONVERT(decimal(19,0),@total)*m.GiaTriGiam/100,0)>m.MucGiamToiDa,
               m.MucGiamToiDa,ROUND(CONVERT(decimal(19,0),@total)*m.GiaTriGiam/100,0)) END AS Amount
           FROM dbo.MA_GIAM_GIA m WITH (UPDLOCK,HOLDLOCK) WHERE m.ChuoiMaSuDung=@code
-          AND m.TrangThai=N'Hoạt động' AND ${now}>=m.ThoiDiemBatDau AND ${now}<m.ThoiDiemKetThuc
-          AND @total>=m.GiaTriDonToiThieu AND (SELECT COUNT(*) FROM dbo.DON_HANG d
-              WHERE d.MaGiamGia=m.MaDinhDanh AND d.TrangThaiHienTai<>N'Đã hủy')<m.GioiHanLuotDung
+          AND ${activeVoucher} AND @total>=m.GiaTriDonToiThieu
           AND NOT EXISTS (SELECT 1 FROM OPENJSON(@items) j WHERE NOT EXISTS
               (SELECT 1 FROM dbo.AP_DUNG_MA_GIAM_GIA a WHERE a.MaDinhDanh=m.MaDinhDanh AND a.MaSanPham=j.value))`,
         { code: input.ChuoiMaSuDung, total: TongTienHang, items: JSON.stringify(c.DanhSach.map(d => d.MaSanPham)) });
@@ -146,13 +150,28 @@ function readQuote(proof, u, g) {
     if (data.u !== u || data.input.MaGioHang !== g || data.exp <= Date.now()) fail(57006);
     return data;
 }
-const summaryFields = `MaDonHang,ThoiDiemDat,TrangThaiHienTai,PhuongThucTT,TongTienHang,SoTienGiamGia,
+const summaryFields = `MaDonHang,ThoiDiemDat,TrangThaiHienTai,HinhThucNhan,PhuongThucTT,TongTienHang,SoTienGiamGia,
     TongTienHang-SoTienGiamGia AS TienMonSauGiam,PhiGiaoHang,TongTienPhaiTra`;
 function summary(rec) {
-    const result = Object.fromEntries(['MaDonHang','ThoiDiemDat','TrangThaiHienTai','PhuongThucTT','TongTienHang',
+    const result = Object.fromEntries(['MaDonHang','ThoiDiemDat','TrangThaiHienTai','HinhThucNhan','PhuongThucTT','TongTienHang',
         'SoTienGiamGia','TienMonSauGiam','PhiGiaoHang','TongTienPhaiTra'].map(k => [k, rec[k]]));
     result.ThoiDiemDat = time(rec.ThoiDiemDat);
     return result;
+}
+async function saveOrder(tx, params) {
+    await query(tx, `DECLARE @placed datetime2(0)=${now};
+        INSERT dbo.DON_HANG(MaDonHang,ThoiDiemDat,TrangThaiHienTai,PhuongThucTT,PhiGiaoHang,GhiChuChung,HinhThucNhan,ViTriTaiQuan,
+          TenNguoiNhan,SDTNguoiNhan,SoNhaViTriNhan,DuongNhan,PhuongXaNhan,TinhThanhPhoNhan,MaKhachHang,MaGioHang,MaGiamGia)
+        VALUES(@d,@placed,N'Chờ xác nhận',@method,@PhiGiaoHang,@note,@channel,@location,
+          @TenNguoiNhan,@SDTNhanHang,@SoNhaViTri,@Duong,@PhuongXa,@TinhThanhPho,@u,@g,@discount);
+        INSERT dbo.CHI_TIET_DON_HANG(MaDonHang,STTDong,MaPhienBan,SoLuong,DonGiaLucDat,GhiChuTuyChinh,STTDongMuaKem)
+        SELECT @d,c.STTDong,c.MaPhienBan,c.SoLuong,p.GiaBanHienTai,c.GhiChuTuyChinh,c.STTDongMuaKem
+          FROM dbo.CHI_TIET_GIO_HANG c JOIN dbo.PHIEN_BAN_SAN_PHAM p ON p.MaPhienBan=c.MaPhienBan WHERE c.MaGioHang=@g;
+        UPDATE dbo.DON_HANG SET SoTienGiamGia=@SoTienGiamGia WHERE MaDonHang=@d;
+        INSERT dbo.LICH_SU_TRANG_THAI(MaDonHang,STTTrongDon,TrangThaiSau,ThoiDiemThayDoi,MaNguoiDung)
+        VALUES(@d,1,N'Chờ xác nhận',@placed,@actor);
+        UPDATE dbo.GIO_HANG SET TrangThai=N'Đã chuyển thành đơn',ThoiDiemCapNhat=@placed WHERE MaGioHang=@g;`, params);
+    return row(tx, `SELECT ${summaryFields} FROM dbo.DON_HANG WHERE MaDonHang=@d`, { d: params.d });
 }
 router.use('/gio-hang', guard('KhachHang'));
 router.get('/gio-hang', route(async (req, res) => res.json(safeCart(await transaction(tx => cart(tx, req.user.MaNguoiDung))))));
@@ -181,23 +200,60 @@ router.post('/don-hang', guard('KhachHang'), route(async (req, res) => {
         catch (e) { if ([57001, 57005, 57011, 57012].includes(e.code)) fail(57006); throw e; }
         if (fingerprint(q) !== data.fingerprint || data.exp <= Date.now()) fail(57006);
         const d = id('DH');
-        const params = { ...q.address, ...q.money, g, d, u, note, discount: q.MaGiamGia, method: data.input.PhuongThucTT };
-        await query(tx, `DECLARE @placed datetime2(0)=${now};
-            INSERT dbo.DON_HANG(MaDonHang,ThoiDiemDat,TrangThaiHienTai,PhuongThucTT,PhiGiaoHang,GhiChuChung,
-              TenNguoiNhan,SDTNguoiNhan,SoNhaViTriNhan,DuongNhan,PhuongXaNhan,TinhThanhPhoNhan,MaKhachHang,MaGioHang,MaGiamGia)
-            VALUES(@d,@placed,N'Chờ xác nhận',@method,@PhiGiaoHang,@note,
-              @TenNguoiNhan,@SDTNhanHang,@SoNhaViTri,@Duong,@PhuongXa,@TinhThanhPho,@u,@g,@discount);
-            INSERT dbo.CHI_TIET_DON_HANG(MaDonHang,STTDong,MaPhienBan,SoLuong,DonGiaLucDat,GhiChuTuyChinh,STTDongMuaKem)
-            SELECT @d,c.STTDong,c.MaPhienBan,c.SoLuong,p.GiaBanHienTai,c.GhiChuTuyChinh,c.STTDongMuaKem
-              FROM dbo.CHI_TIET_GIO_HANG c JOIN dbo.PHIEN_BAN_SAN_PHAM p ON p.MaPhienBan=c.MaPhienBan WHERE c.MaGioHang=@g;
-            UPDATE dbo.DON_HANG SET SoTienGiamGia=@SoTienGiamGia WHERE MaDonHang=@d;
-            INSERT dbo.LICH_SU_TRANG_THAI(MaDonHang,STTTrongDon,TrangThaiSau,ThoiDiemThayDoi,MaNguoiDung)
-            VALUES(@d,1,N'Chờ xác nhận',@placed,@u);
-            UPDATE dbo.GIO_HANG SET TrangThai=N'Đã chuyển thành đơn',ThoiDiemCapNhat=@placed WHERE MaGioHang=@g;`, params);
-        const rec = await row(tx, `SELECT ${summaryFields} FROM dbo.DON_HANG WHERE MaDonHang=@d`, { d });
+        const rec = await saveOrder(tx, { ...q.address, ...q.money, g, d, u, note, actor: u,
+            channel: 'Giao hàng', location: null, discount: q.MaGiamGia, method: data.input.PhuongThucTT });
         if (rec.TongTienPhaiTra !== q.money.TongTienPhaiTra) fail(57006);
         return { status: 201, order: summary(rec) };
     });
+    if (result.status === 201) {
+        emitOrderEvent({ MaDonHang: result.order.MaDonHang, MaKhachHang: u, Loai: 'TaoMoi' });
+    }
     res.status(result.status).json(result.order);
 }));
+const admin = guard('QuanTriVien');
+const walkIn = 'ND_KHACH_LE';
+router.get('/admin/don-hang/tai-quan/khach-hang', admin, route(async (req, res) => {
+    const keyword = str(req.query.TuKhoa, 120);
+    res.json(await rows(null, `SELECT TOP (20) k.MaNguoiDung,n.Ho,n.TenGoi,n.SoDienThoai
+        FROM dbo.KHACH_HANG k JOIN dbo.NGUOI_DUNG n ON n.MaNguoiDung=k.MaNguoiDung
+        JOIN dbo.TAI_KHOAN a ON a.MaNguoiDung=k.MaNguoiDung AND a.TrangThai=N'Hoạt động'
+        WHERE CHARINDEX(@keyword,CONCAT(n.Ho,N' ',n.TenGoi))>0
+           OR CHARINDEX(@keyword,n.SoDienThoai)>0 OR k.MaNguoiDung=@keyword
+        ORDER BY n.TenGoi,n.Ho,k.MaNguoiDung`, { keyword }));
+}));
+
+router.post('/admin/don-hang/tai-quan', admin, route(async (req, res) => {
+    const b = req.body ?? {}, actor = req.user.MaNguoiDung;
+    const d = str(b.MaYeuCau, 18), u = str(b.MaKhachHang ?? walkIn, 20);
+    const location = str(b.ViTriTaiQuan ?? null, 50, true), note = str(b.GhiChuChung ?? null, 250, true);
+    if (!/^DH[A-F0-9]{16}$/.test(d) || !Array.isArray(b.DanhSach) || !b.DanhSach.length || b.DanhSach.length > 50
+        || b.DanhSach.some(item => !item || typeof item !== 'object')) fail(57000);
+
+    const result = await transaction(async tx => {
+        const prior = await row(tx, `SELECT ${summaryFields},MaKhachHang FROM dbo.DON_HANG WITH (UPDLOCK,HOLDLOCK)
+            WHERE MaDonHang=@d`, { d });
+        if (prior) {
+            if (prior.HinhThucNhan !== 'Tại quán' || prior.MaKhachHang !== u) fail(57008);
+            return { status: 200, order: summary(prior) };
+        }
+        const guest = await row(tx, `SELECT CONCAT(n.Ho,N' ',n.TenGoi) TenNguoiNhan,NULLIF(n.SoDienThoai,N'') SDTNhanHang
+            FROM dbo.KHACH_HANG k JOIN dbo.NGUOI_DUNG n ON n.MaNguoiDung=k.MaNguoiDung
+            WHERE k.MaNguoiDung=@u AND (@u=@walkIn OR EXISTS (SELECT 1 FROM dbo.TAI_KHOAN a
+                WHERE a.MaNguoiDung=@u AND a.TrangThai=N'Hoạt động'))`, { u, walkIn });
+        if (!guest) fail(57005, 'Không tìm thấy thành viên đang hoạt động.');
+
+        const g = id('GH');
+        await query(tx, `INSERT dbo.GIO_HANG(MaGioHang,MaKhachHang,ThoiDiemTao,ThoiDiemCapNhat,TrangThai)
+            VALUES(@g,@u,${now},${now},N'Đã chuyển thành đơn')`, { g, u });
+        let seq = 1;
+        for (const line of b.DanhSach) seq = await addCartLine(tx, g, seq, line);
+        const rec = await saveOrder(tx, { ...guest, SoNhaViTri: null, Duong: null, PhuongXa: null, TinhThanhPho: null,
+            PhiGiaoHang: 0, SoTienGiamGia: 0, g, d, u, actor, note, location, discount: null, channel: 'Tại quán', method: 'Tiền mặt' });
+        if (rec.TongTienPhaiTra <= 0 || !Number.isSafeInteger(rec.TongTienPhaiTra)) fail(57000, 'Tổng tiền vượt giới hạn hoặc không hợp lệ.');
+        return { status: 201, order: summary(rec) };
+    });
+    if (result.status === 201) emitOrderEvent({ MaDonHang: d, MaKhachHang: u, Loai: 'TaoMoi' });
+    res.status(result.status).json(result.order);
+}));
+
 module.exports = { router, summaryFields, summary };

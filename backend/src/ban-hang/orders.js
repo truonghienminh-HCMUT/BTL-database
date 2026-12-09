@@ -1,6 +1,7 @@
 const express = require('express');
 const { guard } = require('./auth');
 const { summaryFields, summary } = require('./cart');
+const { subscribe, emitOrderEvent } = require('./order-events');
 const { fail, route, str, oneOf, time, now, id, range, paging, offset, page, query, rows, row, transaction } = require('./common');
 const router = express.Router();
 const customer = guard('KhachHang'), admin = guard('QuanTriVien');
@@ -8,9 +9,10 @@ const states = ['Chờ xác nhận','Đã xác nhận','Đang chuẩn bị','Đa
 const [waiting, confirmed, preparing, delivering, complete, canceled] = states;
 const paid = 'Thành công', pending = 'Đang chờ', failed = 'Thất bại';
 const collection = 'Thu tiền', refund = 'Hoàn tiền', online = 'Trực tuyến';
+const atShop = 'Tại quán';
 const demo = () => process.env.PAYMENT_DEMO === 'true';
 const details = `MaGioHang,GhiChuChung,LyDoHuy,MaGiamGia,MaDonVi,MaVanDon,TenNguoiNhan,SDTNguoiNhan,
-    SoNhaViTriNhan,DuongNhan,PhuongXaNhan,TinhThanhPhoNhan`;
+    SoNhaViTriNhan,DuongNhan,PhuongXaNhan,TinhThanhPhoNhan,ViTriTaiQuan`;
 const txFields = `MaGiaoDich,MaDonHang,MaGiaoDichGoc,LoaiGiaoDich,PhuongThuc,SoTien,TrangThai,ThoiDiemKhoiTao,ThoiDiemHoanTat`;
 function publicPayment(g, canConfirm = false) {
     return g ? { ...g, ThoiDiemKhoiTao: time(g.ThoiDiemKhoiTao), ThoiDiemHoanTat: time(g.ThoiDiemHoanTat),
@@ -18,14 +20,15 @@ function publicPayment(g, canConfirm = false) {
 }
 async function getOrder(tx, req, isAdmin, lock = false) {
     const d = str(req.params.d, 20), u = isAdmin ? null : req.user.MaNguoiDung;
-    const order = await row(tx, `SELECT ${summaryFields},${details} FROM dbo.DON_HANG ${lock ? 'WITH (UPDLOCK,HOLDLOCK)' : ''}
+    const raw = await row(tx, `SELECT MaKhachHang,${summaryFields},${details} FROM dbo.DON_HANG ${lock ? 'WITH (UPDLOCK,HOLDLOCK)' : ''}
          WHERE MaDonHang=@d AND (@u IS NULL OR MaKhachHang=@u)`, { d, u });
-    if (!order) fail(57005);
+    if (!raw) fail(57005);
+    const { MaKhachHang: customerId, ...order } = raw;
     const payments = await rows(tx, `SELECT ${txFields} FROM dbo.GIAO_DICH_THANH_TOAN WHERE MaDonHang=@d
         ORDER BY ThoiDiemKhoiTao DESC,MaGiaoDich DESC`, { d });
     const shipping = order.MaDonVi ? await row(tx, 'SELECT TrangThai FROM dbo.DON_VI_GIAO_HANG WHERE MaDonVi=@m', { m: order.MaDonVi }) : null;
     const schema = await row(tx, "SELECT COL_LENGTH(N'dbo.DON_HANG',N'SoTienGiaoDichKyVong') AS Col");
-    return { order, payments, shipping, codReady: schema.Col !== null };
+    return { order, customerId, payments, shipping, codReady: schema.Col !== null };
 }
 const find = (s, kind, status) => s.payments.find(g => g.LoaiGiaoDich === kind && (!status || g.TrangThai === status));
 function actions(s, isAdmin) {
@@ -40,7 +43,11 @@ function actions(s, isAdmin) {
     } else {
         if (st === waiting) list.push('XacNhanDon');
         if (st === confirmed) list.push('BatDauChuanBi');
-        if ([waiting, confirmed].includes(st) && !pendingPayment) list.push('HuyDon');
+        if (([waiting, confirmed].includes(st) || (d.HinhThucNhan === atShop && st === preparing)) && !pendingPayment) list.push('HuyDon');
+        if (d.HinhThucNhan === atShop) {
+            if (st === preparing) list.push('HoanTat');
+            return list;
+        }
         if ([confirmed, preparing].includes(st) && (isOnline || !hasPayment)) list.push('PhanCongGiao');
         if (st === preparing && activeShipping) {
             if (!isOnline && !hasPayment && !pendingPayment && s.codReady && d.TienMonSauGiam > 0) list.push('GhiUngCOD');
@@ -97,6 +104,10 @@ async function change(tx, s, next, u, note, reason) {
         SELECT @d,COALESCE(MAX(STTTrongDon),0)+1,@previous,@next,@stamp,@u,@note FROM dbo.LICH_SU_TRANG_THAI WHERE MaDonHang=@d;`,
     { d: s.order.MaDonHang, previous: s.order.TrangThaiHienTai, next, u, note, reason });
 }
+router.get('/don-hang/su-kien', guard(), route(async (req, res) => {
+    if (!req.user.VaiTro.length) fail(57004);
+    subscribe(req, res);
+}));
 router.get('/don-hang', customer, route(async (req, res) => res.json(await listOrders(req, false))));
 router.get('/admin/don-hang', admin, route(async (req, res) => res.json(await listOrders(req, true))));
 for (const isAdmin of [false, true]) {
@@ -105,37 +116,49 @@ for (const isAdmin of [false, true]) {
 }
 router.post('/don-hang/:d/huy', customer, route(async (req, res) => {
     const reason = str(req.body?.LyDoHuy, 250);
-    res.json(await transaction(async tx => {
+    const result = await transaction(async tx => {
         const s = await getOrder(tx, req, false, true);
         if (!actions(s, false).includes('HuyDon')) fail(57007);
         await change(tx, s, canceled, req.user.MaNguoiDung, reason, reason);
-        return detail(tx, await getOrder(tx, req, false), false);
-    }));
+        return { body: await detail(tx, await getOrder(tx, req, false), false), customerId: s.customerId };
+    });
+    emitOrderEvent({ MaDonHang: result.body.MaDonHang, MaKhachHang: result.customerId, Loai: 'TrangThai' });
+    res.json(result.body);
 }));
 router.post('/admin/don-hang/:d/trang-thai', admin, route(async (req, res) => {
     const b = req.body ?? {}, expected = oneOf(b.TrangThaiDuKien, states), next = oneOf(b.TrangThaiSau, states);
     const reason = next === canceled ? str(b.LyDoHuy, 250) : null;
     const note = str(b.GhiChu ?? null, 250, true);
     const map = { [confirmed]: 'XacNhanDon', [preparing]: 'BatDauChuanBi', [delivering]: 'BanGiao', [complete]: 'HoanTat' };
-    res.json(await transaction(async tx => {
+    const result = await transaction(async tx => {
         const s = await getOrder(tx, req, true, true);
         const act = next === canceled ? (expected === delivering ? 'GiaoThatBai' : 'HuyDon') : map[next];
         if (s.order.TrangThaiHienTai !== expected || !actions(s, true).includes(act)) fail(57007);
         const codDone = next === complete && s.order.PhuongThucTT === 'COD';
+        const shopDone = next === complete && s.order.HinhThucNhan === atShop;
         if (codDone && b.DaTraTienChoTaiXe !== true) fail(57000, 'Cần xác nhận khách đã trả đủ tiền cho tài xế.');
-        await change(tx, s, next, req.user.MaNguoiDung, codDone ? 'Khách đã trả đủ tiền cho tài xế.' : note ?? reason, reason);
-        return detail(tx, await getOrder(tx, req, true), true);
-    }));
+        if (shopDone) {
+            if (b.DaThuTienTaiQuan !== true) fail(57000, 'Cần xác nhận đã thu đủ tiền mặt tại quán.');
+            if (!find(s, collection, paid)) await payment(tx, s, collection, paid, req.user.MaNguoiDung);
+        }
+        const statusNote = shopDone ? 'Đã thu đủ tiền mặt tại quán.' : codDone ? 'Khách đã trả đủ tiền cho tài xế.' : note ?? reason;
+        await change(tx, s, next, req.user.MaNguoiDung, statusNote, reason);
+        return { body: await detail(tx, await getOrder(tx, req, true), true), customerId: s.customerId };
+    });
+    emitOrderEvent({ MaDonHang: result.body.MaDonHang, MaKhachHang: result.customerId, Loai: 'TrangThai' });
+    res.json(result.body);
 }));
 router.put('/admin/don-hang/:d/giao-hang', admin, route(async (req, res) => {
     const m = str(req.body?.MaDonVi, 20), waybill = str(req.body?.MaVanDon, 40, true);
-    res.json(await transaction(async tx => {
+    const result = await transaction(async tx => {
         const s = await getOrder(tx, req, true, true);
         if (!actions(s, true).includes('PhanCongGiao')) fail(57007);
         if (!(await row(tx, "SELECT MaDonVi FROM dbo.DON_VI_GIAO_HANG WHERE MaDonVi=@m AND TrangThai=N'Hoạt động'", { m }))) fail(57007);
         await query(tx, 'UPDATE dbo.DON_HANG SET MaDonVi=@m,MaVanDon=@waybill WHERE MaDonHang=@d', { d: s.order.MaDonHang, m, waybill });
-        return detail(tx, await getOrder(tx, req, true), true);
-    }));
+        return { body: await detail(tx, await getOrder(tx, req, true), true), customerId: s.customerId };
+    });
+    emitOrderEvent({ MaDonHang: result.body.MaDonHang, MaKhachHang: result.customerId, Loai: 'GiaoHang' });
+    res.json(result.body);
 }));
 router.get('/admin/don-hang/:d/giao-dich', admin, route(async (req, res) => {
     const s = await transaction(tx => getOrder(tx, req, true));
@@ -178,24 +201,36 @@ for (const [path, isAdmin, mode] of [
             const required = cod ? ['GhiUngCOD'] : kind === refund ? ['TaoHoanTien'] : ['BatDauThanhToan','ThuLaiThanhToan'];
             if (!required.some(a => possible.includes(a))) fail(57007);
             const g = await payment(tx, s, kind, cod ? paid : pending, isAdmin ? req.user.MaNguoiDung : null);
-            return { status: 201, body: publicPayment(g, isAdmin && canResolve(s, g)) };
+            return { status: 201, body: publicPayment(g, isAdmin && canResolve(s, g)), customerId: s.customerId, orderId: s.order.MaDonHang };
         });
+        if (result.status === 201) {
+            emitOrderEvent({ MaDonHang: result.orderId, MaKhachHang: result.customerId, Loai: 'ThanhToan' });
+        }
         res.status(result.status).json(result.body);
     }));
 }
 router.post('/admin/don-hang/:d/giao-dich/:g/ket-qua-demo', admin, route(async (req, res) => {
     if (!demo()) fail(57010);
     const g = str(req.params.g, 20), status = oneOf(req.body?.KetQua, [paid, failed]);
-    res.json(await transaction(async tx => {
+    const result = await transaction(async tx => {
         const s = await getOrder(tx, req, true, true);
         const item = s.payments.find(p => p.MaGiaoDich === g);
         if (!item) fail(57005);
         if (item.PhuongThuc !== online) fail(57007);
-        if (item.TrangThai === status) return publicPayment(item);
+        if (item.TrangThai === status) return { body: publicPayment(item), changed: false };
         if (!canResolve(s, item)) fail(57007);
         await query(tx, `UPDATE dbo.GIAO_DICH_THANH_TOAN SET TrangThai=@status,
             ThoiDiemHoanTat=CASE WHEN ThoiDiemKhoiTao>${now} THEN ThoiDiemKhoiTao ELSE ${now} END WHERE MaGiaoDich=@g`, { g, status });
-        return publicPayment(await row(tx, `SELECT ${txFields} FROM dbo.GIAO_DICH_THANH_TOAN WHERE MaGiaoDich=@g`, { g }));
-    }));
+        return {
+            body: publicPayment(await row(tx, `SELECT ${txFields} FROM dbo.GIAO_DICH_THANH_TOAN WHERE MaGiaoDich=@g`, { g })),
+            changed: true,
+            orderId: s.order.MaDonHang,
+            customerId: s.customerId
+        };
+    });
+    if (result.changed) {
+        emitOrderEvent({ MaDonHang: result.orderId, MaKhachHang: result.customerId, Loai: 'ThanhToan' });
+    }
+    res.json(result.body);
 }));
 module.exports = { router, txFields, publicPayment };

@@ -12,6 +12,7 @@ import { StorefrontAuthLayout } from './storefront-auth-layout';
 interface LocationState {
   from?: { pathname: string; search?: string };
   registeredMessage?: string;
+  sessionExpired?: boolean;
 }
 
 const DEMO_HINTS = [
@@ -30,10 +31,7 @@ export function LoginPage() {
   const [tenDangNhap, setTenDangNhap] = React.useState('');
   const [matKhau, setMatKhau] = React.useState('');
   const [isSubmitting, setIsSubmitting] = React.useState(false);
-  const [error, setError] = React.useState<{
-    message: string;
-    code?: number | string;
-  } | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
 
   const redirectQuery = searchParams.get('redirect');
   const fromPath = state?.from
@@ -44,8 +42,12 @@ export function LoginPage() {
     e.preventDefault();
     setError(null);
 
-    if (!tenDangNhap.trim() || !matKhau) {
-      setError({ message: 'Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.' });
+    if (!tenDangNhap.trim()) {
+      setError('Vui lòng nhập tên đăng nhập.');
+      return;
+    }
+    if (!matKhau) {
+      setError('Vui lòng nhập mật khẩu.');
       return;
     }
 
@@ -67,13 +69,7 @@ export function LoginPage() {
         navigate('/', { replace: true });
       }
     } catch (err) {
-      if (err instanceof SqlApiError) {
-        setError({ message: err.message, code: err.code });
-      } else if (err instanceof Error) {
-        setError({ message: err.message });
-      } else {
-        setError({ message: 'Đăng nhập thất bại.' });
-      }
+      setError(err instanceof SqlApiError ? err.message : 'Không thể đăng nhập lúc này. Vui lòng thử lại.');
     } finally {
       setIsSubmitting(false);
     }
@@ -88,8 +84,8 @@ export function LoginPage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <ErrorBanner message={error?.message} code={error?.code} />
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
+          <ErrorBanner message={error ?? (state?.sessionExpired ? 'Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.' : null)} />
 
           <div className="space-y-1">
             <label htmlFor="login-username" className="text-xs font-medium text-[var(--text-secondary)]">
@@ -99,7 +95,7 @@ export function LoginPage() {
               id="login-username"
               autoComplete="username"
               value={tenDangNhap}
-              onChange={(e) => setTenDangNhap(e.target.value)}
+              onChange={(e) => { setTenDangNhap(e.target.value); setError(null); }}
               placeholder="Nhập tên đăng nhập"
               required
             />
@@ -114,7 +110,7 @@ export function LoginPage() {
               type="password"
               autoComplete="current-password"
               value={matKhau}
-              onChange={(e) => setMatKhau(e.target.value)}
+              onChange={(e) => { setMatKhau(e.target.value); setError(null); }}
               placeholder="Nhập mật khẩu"
               required
             />
@@ -136,7 +132,7 @@ export function LoginPage() {
                 <button
                   key={hint.username}
                   type="button"
-                  onClick={() => setTenDangNhap(hint.username)}
+                  onClick={() => { setTenDangNhap(hint.username); setError(null); }}
                   className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
                 >
                   {hint.label}

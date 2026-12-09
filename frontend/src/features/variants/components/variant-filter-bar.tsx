@@ -99,7 +99,7 @@ export function VariantFilterBar({
           id="filter-gia-tu"
           type="number"
           min={0}
-          step={1000}
+          step={1}
           placeholder="0"
           value={draft.GiaTu ?? ''}
           onChange={(e) => onDraftChange({ ...draft, GiaTu: e.target.value })}
@@ -117,7 +117,7 @@ export function VariantFilterBar({
           id="filter-gia-den"
           type="number"
           min={0}
-          step={1000}
+          step={1}
           placeholder="500000"
           value={draft.GiaDen ?? ''}
           onChange={(e) => onDraftChange({ ...draft, GiaDen: e.target.value })}

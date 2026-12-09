@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Coffee, Pencil, Plus } from 'lucide-react';
+import { Coffee, Pencil, Plus, X } from 'lucide-react';
 import * as React from 'react';
 
 import { Badge } from '../../../components/ui/badge';
@@ -14,6 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from '../../../components/ui/table';
+import { productImageUrl } from '../../../lib/product-image-url';
 import type { SanPhamNhap, SanPhamQuanTri } from '../../../types/admin.types';
 import { SqlApiError } from '../../../types/api';
 import {
@@ -22,6 +23,33 @@ import {
   getAdminProducts,
   updateAdminProduct,
 } from '../api/admin-catalog-api';
+
+const imageFormats = ['image/jpeg', 'image/png', 'image/webp'];
+const megabyte = 1024 * 1024;
+
+function imageKey(file: File) {
+  return `${file.name}:${file.size}:${file.lastModified}`;
+}
+
+function PreviewPhoto({ file, remove, disabled }: { file: File; remove: () => void; disabled: boolean }) {
+  const [src, setSrc] = React.useState('');
+  React.useEffect(() => {
+    const previewUrl = URL.createObjectURL(file);
+    setSrc(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [file]);
+
+  return (
+    <li className="relative min-w-0 rounded-md border border-[var(--border-subtle)] p-1">
+      {src && <img className="aspect-square w-full rounded object-cover" src={src} alt={file.name} />}
+      <p className="truncate px-1 py-0.5 text-xs" title={file.name}>{file.name}</p>
+      <Button type="button" size="icon" variant="outline" className="absolute top-2 right-2 size-7"
+        disabled={disabled} onClick={remove} aria-label={`Bỏ ảnh ${file.name}`}>
+        <X aria-hidden="true" />
+      </Button>
+    </li>
+  );
+}
 
 export function AdminProductsPage() {
   const queryClient = useQueryClient();
@@ -40,6 +68,9 @@ export function AdminProductsPage() {
   const [hinhThucPhucVu, setHinhThucPhucVu] = React.useState('Đá / Nóng');
   const [thoiGianChuanBi, setThoiGianChuanBi] = React.useState('5');
   const [hinhAnhText, setHinhAnhText] = React.useState('');
+  const [localPhotos, setLocalPhotos] = React.useState<File[]>([]);
+  const [photoError, setPhotoError] = React.useState<string>();
+  const imageUrls = hinhAnhText.split('\n').map((url) => url.trim()).filter(Boolean);
 
   const [trang, setTrang] = React.useState(1);
   const kichThuoc = 20;
@@ -56,17 +87,12 @@ export function AdminProductsPage() {
 
   const saveMutation = useMutation({
     mutationFn: () => {
-      const images = hinhAnhText
-        .split('\n')
-        .map((s) => s.trim())
-        .filter(Boolean);
-
       const base = {
         TenSanPham: tenSanPham.trim(),
         MoTa: moTa.trim() || null,
         MaDanhMuc: maDanhMuc,
         TrangThaiKinhDoanh: trangThai,
-        HinhAnh: images,
+        HinhAnh: imageUrls,
       };
 
       const payload: SanPhamNhap =
@@ -83,12 +109,16 @@ export function AdminProductsPage() {
             };
 
       return editing
-        ? updateAdminProduct(editing.MaSanPham, payload)
-        : createAdminProduct(payload);
+        ? updateAdminProduct(editing.MaSanPham, payload, localPhotos)
+        : createAdminProduct(payload, localPhotos);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-products'] });
       queryClient.invalidateQueries({ queryKey: ['products'] });
+      queryClient.invalidateQueries({ queryKey: ['public-menu'] });
+      queryClient.invalidateQueries({ queryKey: ['public-product'] });
+      queryClient.invalidateQueries({ queryKey: ['counter-menu'] });
+      setLocalPhotos([]);
       setShowForm(false);
       setEditing(null);
     },
@@ -106,6 +136,7 @@ export function AdminProductsPage() {
   );
 
   function openCreate() {
+    saveMutation.reset();
     setEditing(null);
     setTenSanPham('');
     setMaDanhMuc(categories[0]?.MaDanhMuc ?? '');
@@ -115,10 +146,13 @@ export function AdminProductsPage() {
     setHinhThucPhucVu('Đá / Nóng');
     setThoiGianChuanBi('5');
     setHinhAnhText('');
+    setLocalPhotos([]);
+    setPhotoError(undefined);
     setShowForm(true);
   }
 
   function openEdit(item: SanPhamQuanTri) {
+    saveMutation.reset();
     setEditing(item);
     setTenSanPham(item.TenSanPham);
     setMaDanhMuc(item.MaDanhMuc);
@@ -130,7 +164,34 @@ export function AdminProductsPage() {
       setThoiGianChuanBi(String(item.ThoiGianChuanBi));
     }
     setHinhAnhText(item.HinhAnh.join('\n'));
+    setLocalPhotos([]);
+    setPhotoError(undefined);
     setShowForm(true);
+  }
+
+  function selectPhotos(event: React.ChangeEvent<HTMLInputElement>) {
+    const selected = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = '';
+    if (!selected.length) return;
+    setPhotoError(undefined);
+    for (const file of selected) {
+      if (!imageFormats.includes(file.type) && (file.type || !/\.(jpe?g|png|webp)$/i.test(file.name))) {
+        setPhotoError(`“${file.name}” không phải ảnh JPG, PNG hoặc WebP.`);
+        return;
+      }
+      if (!file.size || file.size > 5 * megabyte) {
+        setPhotoError(`“${file.name}” phải có dữ liệu và dung lượng tối đa 5 MB.`);
+        return;
+      }
+    }
+    const photos = [...new Map([...localPhotos, ...selected].map((file) => [imageKey(file), file])).values()];
+    if (photos.length + imageUrls.length > 30) {
+      setPhotoError('Mỗi sản phẩm có tối đa 30 ảnh.');
+    } else if (photos.reduce((total, file) => total + file.size, 0) > 15 * megabyte) {
+      setPhotoError('Tổng dung lượng ảnh tải lên phải từ 15 MB trở xuống.');
+    } else {
+      setLocalPhotos(photos);
+    }
   }
 
   const err =
@@ -146,7 +207,7 @@ export function AdminProductsPage() {
             Quản lý đồ uống pha chế, topping, hình ảnh và trạng thái kinh doanh.
           </p>
         </div>
-        <Button size="sm" onClick={openCreate}>
+        <Button size="sm" onClick={openCreate} disabled={saveMutation.isPending}>
           <Plus className="h-4 w-4" />
           Thêm sản phẩm
         </Button>
@@ -161,6 +222,10 @@ export function AdminProductsPage() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            if (imageUrls.length + localPhotos.length > 30) {
+              setPhotoError('Mỗi sản phẩm có tối đa 30 ảnh.');
+              return;
+            }
             saveMutation.mutate();
           }}
           className="space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5"
@@ -168,7 +233,7 @@ export function AdminProductsPage() {
           <h2 className="text-base font-semibold">
             {editing ? `Sửa sản phẩm ${editing.MaSanPham}` : 'Thêm sản phẩm mới'}
           </h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <fieldset disabled={saveMutation.isPending} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div className="space-y-1">
               <label className="text-xs text-[var(--text-secondary)]">Tên sản phẩm</label>
               <Input
@@ -256,25 +321,44 @@ export function AdminProductsPage() {
               <Input value={moTa} onChange={(e) => setMoTa(e.target.value)} />
             </div>
 
-            <div className="space-y-1 sm:col-span-2 lg:col-span-3">
-              <label className="text-xs text-[var(--text-secondary)]">
-                Danh sách URL hình ảnh (mỗi dòng 1 URL)
-              </label>
-              <textarea
-                rows={3}
-                value={hinhAnhText}
-                onChange={(e) => setHinhAnhText(e.target.value)}
-                className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-sm"
-              />
+            <div className="space-y-3 sm:col-span-2 lg:col-span-3">
+              <div className="space-y-1">
+                <label htmlFor="product-photos" className="text-sm font-medium">Chọn ảnh từ máy</label>
+                <Input id="product-photos" type="file" accept={imageFormats.join(',')} multiple
+                  onChange={selectPhotos} aria-describedby="product-photo-limit" />
+                <p id="product-photo-limit" className="text-xs text-[var(--text-secondary)]">
+                  JPG, PNG hoặc WebP. Tối đa 5 MB mỗi ảnh, 15 MB mỗi lần lưu.
+                </p>
+              </div>
+              <ErrorBanner message={photoError} />
+              {localPhotos.length > 0 && (
+                <ul aria-label="Ảnh mới đã chọn" className="grid max-w-3xl grid-cols-3 gap-2 sm:grid-cols-5">
+                  {localPhotos.map((file) => (
+                    <PreviewPhoto key={imageKey(file)} file={file} disabled={saveMutation.isPending}
+                      remove={() => {
+                        setLocalPhotos((photos) => photos.filter((photo) => photo !== file));
+                        setPhotoError(undefined);
+                      }} />
+                  ))}
+                </ul>
+              )}
+              <details className="text-sm">
+                <summary className="cursor-pointer text-[var(--text-secondary)]">Ảnh đã lưu và URL ảnh</summary>
+                <label className="sr-only" htmlFor="product-photo-urls">Danh sách URL ảnh</label>
+                <textarea id="product-photo-urls" rows={3} placeholder="Mỗi dòng một URL ảnh"
+                  value={hinhAnhText} onChange={(e) => { setHinhAnhText(e.target.value); setPhotoError(undefined); }}
+                  className="mt-2 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-sm" />
+              </details>
             </div>
-          </div>
+          </fieldset>
 
           <div className="flex justify-end gap-2">
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setShowForm(false)}
+              disabled={saveMutation.isPending}
+              onClick={() => { setShowForm(false); setLocalPhotos([]); }}
             >
               Hủy
             </Button>
@@ -304,7 +388,7 @@ export function AdminProductsPage() {
                 <TableCell>
                   {p.HinhAnh[0] ? (
                     <img
-                      src={p.HinhAnh[0]}
+                      src={productImageUrl(p.HinhAnh[0])}
                       alt={p.TenSanPham}
                       className="h-10 w-10 rounded object-cover"
                     />
@@ -332,7 +416,7 @@ export function AdminProductsPage() {
                   </Badge>
                 </TableCell>
                 <TableCell className="text-right">
-                  <Button variant="outline" size="sm" onClick={() => openEdit(p)}>
+                  <Button variant="outline" size="sm" onClick={() => openEdit(p)} disabled={saveMutation.isPending}>
                     <Pencil className="h-3.5 w-3.5" />
                     Sửa
                   </Button>

@@ -33,9 +33,10 @@ export interface DanhGiaCongKhai {
   SoSao: number;
   NoiDung: string | null;
   ThoiDiemTao: string;
+  DonHangCuaBan: string | null;
 }
 
-export interface DanhGiaQuanTri extends DanhGiaCongKhai {
+export interface DanhGiaQuanTri extends Omit<DanhGiaCongKhai, 'DonHangCuaBan'> {
   MaDonHang: string;
   STTDong: number;
   MaSanPham: string;

@@ -1,6 +1,7 @@
 const express = require('express');
-const { guard } = require('./auth');
+const { guard, signedInAccount } = require('./auth');
 const { fail, route, str, integer, oneOf, id, day, time, now, paging, page, offset, query, rows, row, transaction } = require('./common');
+const { imageBody, parseProductInput, productPhotoUrls, storeProductImages, sendProductImage } = require('./product-images');
 const router = express.Router(), admin = guard('QuanTriVien'), customer = guard('KhachHang');
 const active = ['Hoạt động','Ngừng hoạt động'];
 const categories = 'MaDanhMuc,TenDanhMuc,MaDanhMucCha,MoTa';
@@ -10,7 +11,7 @@ const productFields = `s.MaSanPham,s.TenSanPham,s.MoTa,s.MaDanhMuc,s.TrangThaiKi
 const productFrom = `FROM dbo.SAN_PHAM s LEFT JOIN dbo.TOPPING t ON t.MaSanPham=s.MaSanPham
     LEFT JOIN dbo.DO_UONG_PHA_CHE v ON v.MaSanPham=s.MaSanPham`;
 const reviews = 'MaDanhGia,MaDonHang,STTDong,MaSanPham,SoSao,NoiDung,ThoiDiemTao,TrangThai';
-const reviewFrom = `FROM (SELECT r.MaDanhGia,r.MaDonHang,r.STTDong,r.SoSao,r.NoiDung,r.ThoiDiemTao,r.TrangThai,p.MaSanPham
+const reviewFrom = `FROM (SELECT r.MaDanhGia,r.MaDonHang,r.STTDong,r.SoSao,r.NoiDung,r.ThoiDiemTao,r.TrangThai,r.MaKhachHang,p.MaSanPham
   FROM dbo.DANH_GIA r JOIN dbo.CHI_TIET_DON_HANG c ON c.MaDonHang=r.MaDonHang AND c.STTDong=r.STTDong
   JOIN dbo.PHIEN_BAN_SAN_PHAM p ON p.MaPhienBan=c.MaPhienBan) r`;
 const discountFields = 'MaDinhDanh,ChuoiMaSuDung,TenChuongTrinh,ThoiDiemBatDau,ThoiDiemKetThuc,TrangThai,LoaiGiam,GiaTriGiam,MucGiamToiDa,GiaTriDonToiThieu,GioiHanLuotDung';
@@ -42,6 +43,7 @@ async function adminProduct(tx, product) {
 }
 router.get('/danh-muc', route(async (req, res) => res.json(await rows(null, `SELECT ${categories}
     FROM dbo.DANH_MUC ORDER BY TenDanhMuc,MaDanhMuc`))));
+router.get('/anh-san-pham/:name', sendProductImage);
 router.get('/thuc-don', route(async (req, res) => {
     const dm = optional(req.query, 'MaDanhMuc'), kw = optional(req.query, 'TuKhoa', 120);
     const type = req.query.LoaiSanPham === undefined ? null : oneOf(req.query.LoaiSanPham, ['Đồ uống','Topping']);
@@ -70,11 +72,13 @@ router.get('/san-pham/:ma', route(async (req, res) => {
 }));
 router.get('/san-pham/:ma/danh-gia', route(async (req, res) => {
     const ma = str(req.params.ma, 20), p = paging(req.query);
+    const account = await signedInAccount(req), u = account?.IsCustomer ? account.MaNguoiDung : null;
     if (!(await row(null, "SELECT MaSanPham FROM dbo.SAN_PHAM WHERE MaSanPham=@ma AND TrangThaiKinhDoanh=N'Đang kinh doanh'", { ma }))) fail(57005);
-    const result = await list(null, p, 'MaDanhGia,SoSao,NoiDung,ThoiDiemTao', reviewFrom,
-        "MaSanPham=@ma AND TrangThai=N'Hiển thị'", 'ThoiDiemTao DESC,MaDanhGia DESC', { ma });
+    const result = await list(null, p, `MaDanhGia,SoSao,NoiDung,ThoiDiemTao,
+        CASE WHEN MaKhachHang=@u THEN MaDonHang END DonHangCuaBan`, reviewFrom,
+        "MaSanPham=@ma AND TrangThai=N'Hiển thị'", 'ThoiDiemTao DESC,MaDanhGia DESC', { ma, u });
     result.DanhSach = result.DanhSach.map(x => ({ ...x, ThoiDiemTao: time(x.ThoiDiemTao) }));
-    res.json(result);
+    res.set('Cache-Control', 'private, no-store').json(result);
 }));
 router.post('/don-hang/:d/danh-gia', customer, route(async (req, res) => {
     const d = str(req.params.d, 20), seq = integer(req.body?.STTDong), stars = integer(req.body?.SoSao, 1, 5);
@@ -125,14 +129,8 @@ async function save(tx, creating, table, key, fields, select) {
     if (!result.rowsAffected[0]) fail(57005);
     if (select) return row(tx, `SELECT ${select} FROM dbo.${table} WHERE ${key}=@key`, { key: fields[key] });
 }
-async function saveProduct(tx, b, ma, creating) {
+async function saveProduct(tx, b, ma, creating, photos) {
     const type = oneOf(b.LoaiSanPham, ['Đồ uống','Topping']);
-    const photos = array(b.HinhAnh, 30, value => str(value,400));
-    for (const photo of photos) {
-        let protocol;
-        try { protocol = new URL(photo).protocol; } catch { fail(57000); }
-        if (!['http:', 'https:'].includes(protocol)) fail(57000);
-    }
     const past = creating ? null : await row(tx, `SELECT ${productFields} ${productFrom} WHERE s.MaSanPham=@ma`, { ma });
     if (!creating && !past) fail(57005);
     const changing = past && past.LoaiSanPham !== type;
@@ -150,6 +148,20 @@ async function saveProduct(tx, b, ma, creating) {
         INSERT dbo.HINH_ANH_SAN_PHAM(MaSanPham,URLHinhAnh) SELECT @ma,value FROM OPENJSON(@json)`,
     { ma, json: JSON.stringify(photos) });
     return adminProduct(tx, await row(tx, `SELECT ${productFields} ${productFrom} WHERE s.MaSanPham=@ma`, { ma }));
+}
+for (const method of ['post','put']) {
+    const creating = method === 'post';
+    router[method](creating ? '/admin/san-pham' : '/admin/san-pham/:ma', admin, imageBody, route(async (req, res) => {
+        const { product, uploads } = await parseProductInput(req);
+        const photos = await productPhotoUrls(product.HinhAnh, uploads);
+        const ma = creating ? id('SP') : str(req.params.ma, 20);
+        const saved = await transaction(async tx => {
+            const result = await saveProduct(tx, product, ma, creating, photos);
+            await storeProductImages(uploads);
+            return result;
+        });
+        res.status(creating ? 201 : 200).json(saved);
+    }));
 }
 function localSqlTime(value) {
     const s = str(value, 40);
@@ -202,7 +214,7 @@ async function saveShipping(tx, b, ma, creating) {
 }
 for (const r of [
     { path:'danh-muc', pre:'DM', write:saveCategory, fields:categories, from:'FROM dbo.DANH_MUC', by:'TenDanhMuc,MaDanhMuc' },
-    { path:'san-pham', pre:'SP', write:saveProduct, fields:productFields, from:productFrom, by:'s.TenSanPham,s.MaSanPham', out:adminProduct },
+    { path:'san-pham', fields:productFields, from:productFrom, by:'s.TenSanPham,s.MaSanPham', out:adminProduct },
     { path:'ma-giam-gia', pre:'GG', write:saveDiscount, fields:discountFields, from:'FROM dbo.MA_GIAM_GIA', by:'TenChuongTrinh,MaDinhDanh', out:discountOut },
     { path:'don-vi-giao-hang', pre:'DV', write:saveShipping, fields:shippingFields, from:'FROM dbo.DON_VI_GIAO_HANG', by:'TenDonVi,MaDonVi', out:shippingOut, status:true }
 ]) {
@@ -216,6 +228,7 @@ for (const r of [
             return result;
         }));
     }));
+    if (!r.write) continue;
     for (const method of ['post','put']) router[method](path + (method === 'put' ? '/:ma' : ''), admin, route(async (req,res) => {
         const creating = method === 'post', ma = creating ? id(r.pre) : str(req.params.ma,20);
         res.status(creating ? 201 : 200).json(await transaction(tx => r.write(tx, req.body ?? {}, ma, creating)));

@@ -1,10 +1,11 @@
-import { ArrowRight, ChevronLeft, ChevronRight, Snowflake, Sparkles } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { type CSSProperties, useState } from 'react';
 
 import anhBayBanner from '../../../assets/storefront/anh-bay-banner.webp';
 import anhBayFruitTea from '../../../assets/storefront/anh-bay-fruit-tea.webp';
 import anhBayNoel from '../../../assets/storefront/anh-bay-noel.webp';
 import coffeeCounter from '../../../assets/storefront/coffee-counter.webp';
+import { BrandMark } from '../../../components/layout/brand-mark';
 
 const slides = [
   {
@@ -38,7 +39,6 @@ const snowflakes = Array.from({ length: 15 }, (_, index) => ({
 
 export function StorefrontHero() {
   const [activeSlide, setActiveSlide] = useState(0);
-  const [snowEnabled, setSnowEnabled] = useState(true);
   const slide = slides[activeSlide];
 
   function moveSlide(direction: number) {
@@ -52,28 +52,14 @@ export function StorefrontHero() {
         <img className="coffee-hero-image" src={slide.image} alt="" fetchPriority="high" />
       </picture>
       {slide.seasonal && (
-        <>
-          {snowEnabled && (
-            <div className="coffee-snow" aria-hidden="true">
-              {snowflakes.map((style) => <span key={style.left} style={style} />)}
-            </div>
-          )}
-          <button
-            type="button"
-            className="coffee-snow-toggle"
-            aria-label="Hiệu ứng tuyết"
-            aria-pressed={snowEnabled}
-            onClick={() => setSnowEnabled((on) => !on)}
-          >
-            <Snowflake size={18} aria-hidden="true" />
-            <span>Tuyết</span>
-          </button>
-        </>
+        <div className="coffee-snow" aria-hidden="true">
+          {snowflakes.map((style) => <span key={style.left} style={style} />)}
+        </div>
       )}
       <div className="coffee-hero-copy">
         <span className="coffee-hero-label">
-          {slide.seasonal && <Sparkles size={16} aria-hidden="true" />}
-          {slide.seasonal ? 'Giáng sinh tại quán' : 'Anh Bảy Coffee'}
+          <BrandMark className="size-12 sm:size-16" />
+          <span>Đậm vị phin, cháy cùng số 7.</span>
         </span>
         <div aria-live="polite">
           <div key={slide.title} className="coffee-hero-message">

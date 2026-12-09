@@ -1,10 +1,3 @@
-export interface KhachHang {
-  MaNguoiDung: string;
-  Ho: string;
-  TenGoi: string;
-  NgayBatDau: string;
-}
-
 export interface BestSellersParams {
   TuNgay?: string;
   DenNgay?: string;
@@ -22,10 +15,6 @@ export interface BestSellerItem {
   TongSoLuong: number;
   DoanhThu: number;
   DonGiaBinhQuan: number;
-}
-
-export interface CustomerRankResponse {
-  XepHang: string;
 }
 
 export interface RefundCheckResponse {

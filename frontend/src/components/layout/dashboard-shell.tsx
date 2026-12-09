@@ -1,6 +1,5 @@
 import {
   BarChart3,
-  Coffee,
   FolderTree,
   LogOut,
   MessageSquare,
@@ -18,15 +17,17 @@ import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../features/auth/auth-context';
 import { cn } from '../../lib/utils';
 import { Button } from '../ui/button';
+import { BrandMark } from './brand-mark';
 
 interface DashboardShellProps {
   children: React.ReactNode;
 }
 
 const navItems = [
+  { to: '/admin/counter', label: 'Đặt món tại quán', icon: UtensilsCrossed },
   { to: '/admin/orders', label: 'Đơn hàng', icon: ReceiptText },
   { to: '/admin/variants', label: 'Phiên bản sản phẩm', icon: Package },
-  { to: '/admin/products', label: 'Sản phẩm', icon: UtensilsCrossed },
+  { to: '/admin/products', label: 'Sản phẩm', icon: Store },
   { to: '/admin/categories', label: 'Danh mục', icon: FolderTree },
   { to: '/admin/discounts', label: 'Mã giảm giá', icon: Tag },
   { to: '/admin/shipping', label: 'Đơn vị giao hàng', icon: Truck },
@@ -48,8 +49,11 @@ export function DashboardShell({ children }: DashboardShellProps) {
     <div className="flex min-h-screen bg-[var(--bg-surface)] text-[var(--text-primary)]">
       <aside className="hidden w-64 shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-card)] lg:flex lg:flex-col">
         <div className="flex h-16 items-center gap-2 border-b border-[var(--border-subtle)] px-6 font-semibold">
-          <Coffee className="h-5 w-5 text-[var(--accent-primary)]" />
-          <span>Quản trị Cà Phê</span>
+          <BrandMark className="size-9" />
+          <span className="leading-tight">
+            <span className="block">Anh Bảy Coffee</span>
+            <span className="block text-xs font-normal text-[var(--text-secondary)]">Quản trị</span>
+          </span>
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto p-3">
@@ -105,7 +109,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-16 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 lg:hidden">
           <div className="flex items-center gap-2 font-semibold">
-            <Coffee className="h-5 w-5 text-[var(--accent-primary)]" />
+            <BrandMark className="size-7" />
             <span>Quản trị</span>
           </div>
           <div className="flex items-center gap-2 overflow-x-auto">

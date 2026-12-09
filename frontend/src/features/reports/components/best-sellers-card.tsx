@@ -60,10 +60,7 @@ export function BestSellersCard({ categories }: BestSellersCardProps) {
       <div className="flex items-center gap-2">
         <BarChart3 className="h-5 w-5 text-[var(--accent-primary)]" />
         <div>
-          <h2 className="text-lg font-semibold">Thống kê sản phẩm bán chạy</h2>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Gọi thủ tục sp_ThongKeBanChay (lọc khoảng ngày, danh mục cha/con, ngưỡng HAVING)
-          </p>
+          <h2 className="text-lg font-semibold">Món bán chạy</h2>
         </div>
       </div>
 
@@ -154,17 +151,15 @@ export function BestSellersCard({ categories }: BestSellersCardProps) {
       />
 
       {mutation.isSuccess && (
-        <div className="rounded-md border border-[var(--border-subtle)]">
+        <div className="overflow-x-auto rounded-lg border border-[var(--border-subtle)]">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Hạng</TableHead>
-                <TableHead>Mã SP</TableHead>
-                <TableHead>Tên sản phẩm</TableHead>
+                <TableHead>Sản phẩm</TableHead>
                 <TableHead>Danh mục</TableHead>
-                <TableHead>Loại</TableHead>
                 <TableHead className="text-right">Số đơn</TableHead>
-                <TableHead className="text-right">Tổng SL</TableHead>
+                <TableHead className="text-right">Số lượng</TableHead>
                 <TableHead className="text-right">Doanh thu</TableHead>
                 <TableHead className="text-right">Đơn giá BQ</TableHead>
               </TableRow>
@@ -173,7 +168,7 @@ export function BestSellersCard({ categories }: BestSellersCardProps) {
               {rows.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={9}
+                    colSpan={7}
                     className="py-8 text-center text-[var(--text-secondary)]"
                   >
                     Không có sản phẩm nào đạt điều kiện thống kê
@@ -185,14 +180,11 @@ export function BestSellersCard({ categories }: BestSellersCardProps) {
                     <TableCell className="font-medium tabular-nums">
                       #{row.XepHang}
                     </TableCell>
-                    <TableCell className="font-mono text-xs">
-                      {row.MaSanPham}
-                    </TableCell>
-                    <TableCell className="font-medium">
-                      {row.TenSanPham}
+                    <TableCell>
+                      <span className="block font-medium">{row.TenSanPham}</span>
+                      <span className="text-xs text-[var(--text-secondary)]">{row.MaSanPham} · {row.LoaiSanPham}</span>
                     </TableCell>
                     <TableCell>{row.TenDanhMuc}</TableCell>
-                    <TableCell>{row.LoaiSanPham}</TableCell>
                     <TableCell className="text-right tabular-nums">
                       {row.SoDon}
                     </TableCell>

@@ -6,6 +6,8 @@ const derive = promisify(scrypt);
 const sessions = new Map();
 const cookieName = 'btl2_session';
 const lifetime = 8 * 60 * 60 * 1000;
+const loginAttemptWindow = 15 * 60 * 1000;
+const maxLoginAttempts = 10;
 const cookie = () => ({ httpOnly: true, sameSite: 'lax', secure: process.env.COOKIE_SECURE === 'true', path: '/api' });
 const accountBase = `FROM dbo.TAI_KHOAN a JOIN dbo.NGUOI_DUNG n ON n.MaNguoiDung=a.MaNguoiDung
  LEFT JOIN dbo.KHACH_HANG k ON k.MaNguoiDung=n.MaNguoiDung
@@ -27,7 +29,10 @@ async function account(tx, where, params) {
     return row(tx, `SELECT ${accountFields},a.MatKhauHash ${accountBase} WHERE ${where}`, params);
 }
 function password(value) {
-    if (typeof value !== 'string' || Buffer.byteLength(value) < 8 || Buffer.byteLength(value) > 72) fail(57000);
+    if (typeof value !== 'string' || !value) fail(57000, 'Vui lòng nhập mật khẩu.');
+    const length = Buffer.byteLength(value);
+    if (length < 8) fail(57000, 'Mật khẩu quá ngắn. Nếu dùng ký tự không dấu, hãy nhập ít nhất 8 ký tự.');
+    if (length > 72) fail(57000, 'Mật khẩu vượt quá 72 byte UTF-8. Vui lòng nhập mật khẩu ngắn hơn.');
     return value;
 }
 async function hashPassword(value) {
@@ -39,7 +44,17 @@ async function matches(value, hash) {
     const calculated = await derive(value, salt, 64);
     return timingSafeEqual(calculated, key ? Buffer.from(key, 'hex') : Buffer.alloc(64)) && Boolean(key);
 }
-function sessionKey(req) { return /(?:^|;\s*)btl2_session=([\w-]{43})(?=;|$)/.exec(req.headers.cookie ?? '')?.[1]; }
+function sessionCookie(req) {
+    const tab = req.get('X-Session-Tab') ?? (req.path === '/don-hang/su-kien' ? req.query.tab : undefined);
+    if (tab === undefined) return cookieName;
+    if (typeof tab !== 'string' || !/^[a-f0-9]{32}$/.test(tab)) fail(57000);
+    return cookieName + '_' + tab;
+}
+function sessionKey(req) {
+    const cookiePrefix = sessionCookie(req) + '=';
+    const value = (req.headers.cookie ?? '').split(/;\s*/).find(item => item.startsWith(cookiePrefix))?.slice(cookiePrefix.length);
+    return /^[\w-]{43}$/.test(value ?? '') ? value : undefined;
+}
 function getSession(req) {
     const key = sessionKey(req);
     const s = sessions.get(key);
@@ -55,7 +70,7 @@ function setSession(req, res, accountId = null) {
     const key = token();
     const s = { csrf: token(), expiry: Date.now() + lifetime, accountId };
     sessions.set(key, s);
-    res.cookie(cookieName, key, { ...cookie(), maxAge: lifetime });
+    res.cookie(sessionCookie(req), key, { ...cookie(), maxAge: lifetime });
     return s;
 }
 const writes = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -65,20 +80,26 @@ function csrf(req, res, next) {
     const session = getSession(req);
     const supplied = req.get('X-CSRF-Token') ?? '';
     if (!session?.accountId && !publicAuth.has(req.path)) {
-        return route(async () => fail(57003))(req, res, next);
+        return route(async () => fail(57003, 'Phiên đăng nhập không còn hiệu lực. Vui lòng đăng nhập để tiếp tục.'))(req, res, next);
     }
     if (!session || supplied.length !== 43 || !/^[\w-]+$/.test(supplied) ||
         !timingSafeEqual(Buffer.from(supplied), Buffer.from(session.csrf))) {
-        return route(async () => fail(57004))(req, res, next);
+        return route(async () => fail(57015))(req, res, next);
     }
     next();
 }
+async function signedInAccount(req) {
+    const s = getSession(req);
+    if (!s?.accountId) return null;
+    const a = await account(null, 'a.MaTaiKhoan=@id', { id: s.accountId });
+    if (a?.TrangThai === 'Hoạt động') return a;
+    sessions.delete(sessionKey(req));
+    return null;
+}
 function guard(role) {
     return (req, res, next) => route(async () => {
-        const s = getSession(req);
-        if (!s?.accountId) fail(57003);
-        const a = await account(null, 'a.MaTaiKhoan=@id', { id: s.accountId });
-        if (!a || a.TrangThai !== 'Hoạt động') { sessions.delete(sessionKey(req)); fail(57003); }
+        const a = await signedInAccount(req);
+        if (!a) fail(57003);
         if (role && !roles(a).includes(role)) fail(57004);
         req.user = profile(a);
         req.accountId = a.MaTaiKhoan;
@@ -88,39 +109,83 @@ function guard(role) {
 function pick(body, fields, partial = false) {
     const result = {};
     for (const [name, max] of Object.entries(fields)) {
-        if (body[name] !== undefined || !partial) result[name] = str(body[name] ?? (name === 'Email' ? null : undefined), max, name === 'Email');
+        if (body[name] === undefined && partial) continue;
+        if (name === 'Email' && (body[name] == null || body[name] === '')) {
+            result[name] = null;
+            continue;
+        }
+        result[name] = fieldText(body[name], fieldLabels[name], max);
+        if (name === 'Email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result[name])) {
+            fail(57000, 'Địa chỉ email không đúng định dạng.');
+        }
     }
-    if (!Object.keys(result).length) fail(57000);
+    if (!Object.keys(result).length) fail(57000, 'Vui lòng cung cấp thông tin cần cập nhật.');
     return result;
 }
+function fieldText(value, label, max) {
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (!text) fail(57000, `Vui lòng nhập ${label}.`);
+    if (text.length > max) fail(57000, `Trường ${label} không được vượt quá ${max} ký tự.`);
+    return text;
+}
+const fieldLabels = {
+    Ho: 'họ', TenGoi: 'tên', SoDienThoai: 'số điện thoại', Email: 'email',
+    NhanDiaChi: 'tên địa chỉ', TenNguoiNhan: 'tên người nhận', SDTNhanHang: 'số điện thoại nhận hàng',
+    SoNhaViTri: 'số nhà hoặc vị trí', Duong: 'tên đường', PhuongXa: 'phường/xã', TinhThanhPho: 'tỉnh/thành phố'
+};
 const personal = { Ho: 60, TenGoi: 60, SoDienThoai: 20, Email: 254 };
 const address = { NhanDiaChi: 50, TenNguoiNhan: 120, SDTNhanHang: 20, SoNhaViTri: 120, Duong: 120, PhuongXa: 100, TinhThanhPho: 100 };
 const addressFields = ['MaDiaChi', ...Object.keys(address)].join(',');
 const router = express.Router();
 
-router.get('/auth/csrf', route(async (req, res) => res.json({ CsrfToken: (getSession(req) ?? setSession(req, res)).csrf })));
+router.get('/auth/csrf', route(async (req, res) => {
+    res.set('Cache-Control', 'no-store').json({ CsrfToken: (getSession(req) ?? setSession(req, res)).csrf });
+}));
 router.post('/auth/dang-ky', route(async (req, res) => {
     const b = req.body ?? {};
-    const u = id('ND'), a = id('TK'), name = str(b.TenDangNhap, 64), hash = await hashPassword(b.MatKhau);
-    await transaction(tx => query(tx, `
-        INSERT dbo.NGUOI_DUNG(MaNguoiDung,Ho,TenGoi,SoDienThoai,Email) VALUES(@u,@Ho,@TenGoi,@SoDienThoai,@Email);
-        INSERT dbo.TAI_KHOAN(MaTaiKhoan,TenDangNhap,MatKhauHash,ThoiDiemTao,TrangThai,MaNguoiDung)
-        VALUES(@a,@name,@hash,${now},N'Hoạt động',@u);
-        INSERT dbo.KHACH_HANG(MaNguoiDung,NgayBatDau) VALUES(@u,CONVERT(date,${now}));
-    `, { ...pick(b, personal), u, a, name, hash }));
+    const name = fieldText(b.TenDangNhap, 'tên đăng nhập', 64);
+    const hash = await hashPassword(b.MatKhau);
+    const values = pick(b, personal);
+    const u = id('ND'), a = id('TK');
+    await transaction(async tx => {
+        const existing = await row(tx, 'SELECT MaTaiKhoan FROM dbo.TAI_KHOAN WITH (UPDLOCK,HOLDLOCK) WHERE TenDangNhap=@name', { name });
+        if (existing) fail(57008, 'Tên đăng nhập này đã được sử dụng. Vui lòng chọn tên khác.');
+        await query(tx, `
+            INSERT dbo.NGUOI_DUNG(MaNguoiDung,Ho,TenGoi,SoDienThoai,Email) VALUES(@u,@Ho,@TenGoi,@SoDienThoai,@Email);
+            INSERT dbo.TAI_KHOAN(MaTaiKhoan,TenDangNhap,MatKhauHash,ThoiDiemTao,TrangThai,MaNguoiDung)
+            VALUES(@a,@name,@hash,${now},N'Hoạt động',@u);
+            INSERT dbo.KHACH_HANG(MaNguoiDung,NgayBatDau) VALUES(@u,CONVERT(date,${now}));
+        `, { ...values, u, a, name, hash });
+    });
     res.status(201).json({ MaNguoiDung: u });
 }));
 router.post('/auth/dang-nhap', route(async (req, res) => {
     const s = getSession(req);
-    if ((s.attempts = (s.attempts ?? 0) + 1) > 10) fail(57004, 'Hãy tải lại phiên trước khi thử đăng nhập.');
-    const a = await account(null, 'a.TenDangNhap=@name', { name: str(req.body?.TenDangNhap, 64) });
-    if (!(await matches(password(req.body?.MatKhau), a?.MatKhauHash))) fail(57003);
-    if (a.TrangThai !== 'Hoạt động') fail(57004, 'Tài khoản đã bị khóa.');
+    if (!s) fail(57015);
+    const name = fieldText(req.body?.TenDangNhap, 'tên đăng nhập', 64);
+    const suppliedPassword = req.body?.MatKhau;
+    if (typeof suppliedPassword !== 'string' || !suppliedPassword) fail(57000, 'Vui lòng nhập mật khẩu.');
+    const stamp = Date.now();
+    if (!s.attemptsUntil || s.attemptsUntil <= stamp) {
+        s.attemptsUntil = stamp + loginAttemptWindow;
+        s.attempts = 0;
+    }
+    if (s.attempts >= maxLoginAttempts) {
+        const seconds = Math.ceil((s.attemptsUntil - stamp) / 1000);
+        res.set('Retry-After', String(seconds));
+        fail(57016, `Bạn đã thử đăng nhập quá nhiều lần. Vui lòng thử lại sau ${Math.ceil(seconds / 60)} phút.`);
+    }
+    s.attempts++;
+    const length = Buffer.byteLength(suppliedPassword);
+    if (length < 8 || length > 72) fail(57013);
+    const a = await account(null, 'a.TenDangNhap=@name', { name });
+    if (!(await matches(suppliedPassword, a?.MatKhauHash))) fail(57013);
+    if (a.TrangThai !== 'Hoạt động') fail(57014);
     res.json({ NguoiDung: profile(a), CsrfToken: setSession(req, res, a.MaTaiKhoan).csrf });
 }));
 router.post('/auth/dang-xuat', guard(), route(async (req, res) => {
     sessions.delete(sessionKey(req));
-    res.clearCookie(cookieName, cookie()).status(204).end();
+    res.clearCookie(sessionCookie(req), cookie()).status(204).end();
 }));
 router.get('/me', guard(), (req, res) => res.json(req.user));
 router.patch('/me', guard('KhachHang'), route(async (req, res) => {
@@ -167,7 +232,7 @@ router.get('/admin/tai-khoan', guard('QuanTriVien'), route(async (req, res) => {
 }));
 router.patch('/admin/tai-khoan/:ma/trang-thai', guard('QuanTriVien'), route(async (req, res) => {
     const ma = str(req.params.ma, 20), st = oneOf(req.body?.TrangThai, ['Hoạt động', 'Bị khóa']);
-    if (ma.toUpperCase() === req.accountId.toUpperCase() && st === 'Bị khóa') fail(57007);
+    if (ma.toUpperCase() === req.accountId.toUpperCase() && st === 'Bị khóa') fail(57007, 'Bạn không thể khóa tài khoản đang đăng nhập.');
     const result = await transaction(async tx => {
         if (!(await query(tx, 'UPDATE dbo.TAI_KHOAN SET TrangThai=@st WHERE MaTaiKhoan=@ma', { ma, st })).rowsAffected[0]) fail(57005);
         return account(tx, 'a.MaTaiKhoan=@ma', { ma });
@@ -175,4 +240,4 @@ router.patch('/admin/tai-khoan/:ma/trang-thai', guard('QuanTriVien'), route(asyn
     if (st === 'Bị khóa') for (const [key, s] of sessions) if (s.accountId === result.MaTaiKhoan) sessions.delete(key);
     res.json(publicAccount(result));
 }));
-module.exports = { router, guard, csrf, hashPassword };
+module.exports = { router, guard, csrf, hashPassword, getSession, signedInAccount };

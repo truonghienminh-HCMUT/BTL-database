@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as React from 'react';
+import { Link } from 'react-router-dom';
 
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button';
@@ -136,7 +137,13 @@ export function AdminReviewsPage() {
               <TableRow key={r.MaDanhGia}>
                 <TableCell className="font-mono text-xs">{r.MaDanhGia}</TableCell>
                 <TableCell className="font-mono text-xs">
-                  {r.MaDonHang} (#{r.STTDong}) / {r.MaSanPham}
+                  <Link
+                    to={`/admin/orders/${encodeURIComponent(r.MaDonHang)}#dong-${r.STTDong}`}
+                    className="font-medium text-[var(--accent-primary)] underline underline-offset-2"
+                    aria-label={`Xem đơn ${r.MaDonHang}, dòng ${r.STTDong}`}
+                  >
+                    {r.MaDonHang}
+                  </Link>{' '}(#{r.STTDong}) / {r.MaSanPham}
                 </TableCell>
                 <TableCell>{r.SoSao}/5</TableCell>
                 <TableCell className="max-w-xs truncate">

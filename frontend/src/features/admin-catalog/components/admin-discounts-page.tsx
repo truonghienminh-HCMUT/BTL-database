@@ -85,6 +85,7 @@ export function AdminDiscountsPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-discounts'] });
+      queryClient.invalidateQueries({ queryKey: ['vouchers'] });
       setShowForm(false);
       setEditing(null);
     },

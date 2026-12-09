@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
 import * as React from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button';
@@ -17,8 +17,9 @@ import {
 } from '../../../components/ui/table';
 import { formatDateTime, formatVnd, getErrorMessage } from '../../../lib/api-client';
 import { SqlApiError } from '../../../types/api';
-import type { TrangThaiDon } from '../../../types/cart-order.types';
+import type { ChuyenTrangThaiPayload } from '../../../types/cart-order.types';
 import { getAdminShipping } from '../../admin-catalog/api/admin-catalog-api';
+import { useOrderEvents } from '../../orders/hooks/use-order-events';
 import {
   assignAdminOrderShipping,
   changeAdminOrderStatus,
@@ -31,6 +32,7 @@ import {
 
 export function AdminOrderDetailPage() {
   const { maDonHang = '' } = useParams();
+  const { hash } = useLocation();
   const queryClient = useQueryClient();
 
   const [maDonVi, setMaDonVi] = React.useState('');
@@ -41,18 +43,26 @@ export function AdminOrderDetailPage() {
   >(null);
   const [lyDoHuy, setLyDoHuy] = React.useState('');
   const [showCompleteForm, setShowCompleteForm] = React.useState(false);
-  const [daTraTienChoTaiXe, setDaTraTienChoTaiXe] = React.useState(false);
+  const [paymentConfirmed, setPaymentConfirmed] = React.useState(false);
+
+  useOrderEvents({
+    scope: 'admin',
+    maDonHang,
+    enabled: Boolean(maDonHang),
+  });
 
   const orderQuery = useQuery({
     queryKey: ['admin-order-detail', maDonHang],
     queryFn: () => getAdminOrderDetail(maDonHang),
     enabled: Boolean(maDonHang),
+    refetchOnWindowFocus: true,
   });
 
   const txQuery = useQuery({
     queryKey: ['admin-order-tx', maDonHang],
     queryFn: () => getAdminOrderTransactions(maDonHang),
     enabled: Boolean(maDonHang),
+    refetchOnWindowFocus: true,
   });
 
   const shippingQuery = useQuery({
@@ -75,17 +85,12 @@ export function AdminOrderDetailPage() {
   };
 
   const statusMutation = useMutation({
-    mutationFn: (payload: {
-      TrangThaiDuKien: TrangThaiDon;
-      TrangThaiSau: TrangThaiDon;
-      LyDoHuy?: string;
-      DaTraTienChoTaiXe?: boolean;
-    }) => changeAdminOrderStatus(maDonHang, payload),
+    mutationFn: (payload: ChuyenTrangThaiPayload) => changeAdminOrderStatus(maDonHang, payload),
     onSuccess: () => {
       setShowCancelForm(null);
       setLyDoHuy('');
       setShowCompleteForm(false);
-      setDaTraTienChoTaiXe(false);
+      setPaymentConfirmed(false);
       refetchAll();
     },
     onError: handleConflict,
@@ -129,6 +134,12 @@ export function AdminOrderDetailPage() {
   });
 
   const order = orderQuery.data;
+  const atShop = order?.HinhThucNhan === 'Tại quán';
+  const orderLoaded = Boolean(order);
+  React.useEffect(() => {
+    if (!orderLoaded || !/^#dong-\d+$/.test(hash)) return;
+    document.getElementById(hash.slice(1))?.focus();
+  }, [hash, orderLoaded]);
   const transactions = txQuery.data ?? [];
   const activePartners = shippingQuery.data?.DanhSach ?? [];
 
@@ -208,7 +219,7 @@ export function AdminOrderDetailPage() {
           </h1>
           <p className="text-sm text-[var(--text-secondary)]">
             Đặt lúc {formatDateTime(order.ThoiDiemDat)} — Phương thức:{' '}
-            <strong>{order.PhuongThucTT}</strong>
+            <strong>{order.PhuongThucTT}</strong> · {order.HinhThucNhan}
             {order.MaDonVi ? ` — Đơn vị giao: ${order.MaDonVi}` : ''}
             {order.MaVanDon ? ` (${order.MaVanDon})` : ''}
           </p>
@@ -306,7 +317,7 @@ export function AdminOrderDetailPage() {
           <Button
             size="sm"
             onClick={() => {
-              if (order.PhuongThucTT === 'COD') {
+              if (atShop || order.PhuongThucTT === 'COD') {
                 setShowCompleteForm((v) => !v);
               } else {
                 statusMutation.mutate({
@@ -406,23 +417,23 @@ export function AdminOrderDetailPage() {
           <label className="flex cursor-pointer items-center gap-2">
             <input
               type="checkbox"
-              checked={daTraTienChoTaiXe}
-              onChange={(e) => setDaTraTienChoTaiXe(e.target.checked)}
+              checked={paymentConfirmed}
+              onChange={(e) => setPaymentConfirmed(e.target.checked)}
             />
             <span>
-              Xác nhận khách hàng đã nhận hàng và trả đủ{' '}
-              <strong>{formatVnd(order.TongTienPhaiTra)}</strong> cho tài xế.
+              {atShop ? 'Xác nhận đã thu tiền mặt tại quán ' : 'Xác nhận khách đã nhận hàng và trả cho tài xế '}
+              <strong>{formatVnd(order.TongTienPhaiTra)}</strong>.
             </span>
           </label>
           <div className="flex gap-2">
             <Button
               size="sm"
-              disabled={!daTraTienChoTaiXe || statusMutation.isPending}
+              disabled={!paymentConfirmed || statusMutation.isPending}
               onClick={() =>
                 statusMutation.mutate({
                   TrangThaiDuKien: order.TrangThaiHienTai,
                   TrangThaiSau: 'Hoàn tất',
-                  DaTraTienChoTaiXe: true,
+                  ...(atShop ? { DaThuTienTaiQuan: true } : { DaTraTienChoTaiXe: true }),
                 })
               }
             >
@@ -572,7 +583,9 @@ export function AdminOrderDetailPage() {
               {order.ChiTiet.map((line) => (
                 <div
                   key={line.STTDong}
-                  className="flex items-start justify-between gap-2 py-2.5"
+                  id={`dong-${line.STTDong}`}
+                  tabIndex={-1}
+                  className="flex scroll-mt-24 items-start justify-between gap-2 py-2.5 target:bg-[var(--bg-muted)]"
                 >
                   <div>
                     <p className="font-medium">
@@ -632,13 +645,17 @@ export function AdminOrderDetailPage() {
           </div>
 
           <div className="space-y-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 text-sm">
-            <h2 className="text-base font-semibold">Người nhận</h2>
+            <h2 className="text-base font-semibold">{atShop ? 'Khách tại quán' : 'Người nhận'}</h2>
             <p className="font-medium">{order.TenNguoiNhan}</p>
             <p className="text-[var(--text-secondary)]">{order.SDTNguoiNhan}</p>
-            <p className="text-[var(--text-secondary)]">
-              {order.SoNhaViTriNhan} {order.DuongNhan}, {order.PhuongXaNhan},{' '}
-              {order.TinhThanhPhoNhan}
-            </p>
+            {atShop ? (
+              order.ViTriTaiQuan && <p>{order.ViTriTaiQuan}</p>
+            ) : (
+              <p className="text-[var(--text-secondary)]">
+                {order.SoNhaViTriNhan} {order.DuongNhan}, {order.PhuongXaNhan}, {order.TinhThanhPhoNhan}
+              </p>
+            )}
+            {order.GhiChuChung && <p className="text-[var(--text-secondary)]">Ghi chú: {order.GhiChuChung}</p>}
             {order.LyDoHuy && (
               <p className="pt-1 text-xs text-[var(--danger)]">
                 Lý do hủy: {order.LyDoHuy}

@@ -81,7 +81,8 @@ export interface DonTomTat extends TienDon {
   MaDonHang: string;
   ThoiDiemDat: string;
   TrangThaiHienTai: TrangThaiDon;
-  PhuongThucTT: PhuongThucTT;
+  PhuongThucTT: PhuongThucTT | 'Tiền mặt';
+  HinhThucNhan: 'Giao hàng' | 'Tại quán';
 }
 
 export interface BuocDon {
@@ -119,12 +120,13 @@ export interface ChiTietDon extends DonTomTat {
   MaGiamGia: string | null;
   MaDonVi: string | null;
   MaVanDon: string | null;
-  TenNguoiNhan: string;
-  SDTNguoiNhan: string;
-  SoNhaViTriNhan: string;
-  DuongNhan: string;
-  PhuongXaNhan: string;
-  TinhThanhPhoNhan: string;
+  TenNguoiNhan: string | null;
+  SDTNguoiNhan: string | null;
+  SoNhaViTriNhan: string | null;
+  DuongNhan: string | null;
+  PhuongXaNhan: string | null;
+  TinhThanhPhoNhan: string | null;
+  ViTriTaiQuan: string | null;
   ChiTiet: DongChiTietDon[];
   LichSu: BuocDon[];
   HanhDongChoPhep: HanhDongDon[];
@@ -139,7 +141,7 @@ export interface GiaoDich {
   MaDonHang: string;
   MaGiaoDichGoc: string | null;
   LoaiGiaoDich: 'Thu tiền' | 'Hoàn tiền';
-  PhuongThuc: PhuongThucTT;
+  PhuongThuc: DonTomTat['PhuongThucTT'];
   SoTien: number;
   TrangThai: 'Đang chờ' | 'Thành công' | 'Thất bại';
   ThoiDiemKhoiTao: string;
@@ -158,4 +160,5 @@ export interface ChuyenTrangThaiPayload {
   LyDoHuy?: string;
   GhiChu?: string | null;
   DaTraTienChoTaiXe?: boolean;
+  DaThuTienTaiQuan?: boolean;
 }

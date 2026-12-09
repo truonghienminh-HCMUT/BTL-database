@@ -86,7 +86,6 @@ Câu báo lỗi trong SP đã là tiếng Việt hoàn chỉnh, nên backend **k
 | A6 | `PUT /api/phien-ban/:MaPhienBan` | `EXEC dbo.sp_SuaPhienBan` (2A) | 200, `{"MaPhienBan": "PB021"}` | 3.1 |
 | A7 | `DELETE /api/phien-ban/:MaPhienBan` | `EXEC dbo.sp_XoaPhienBan` (2A) | 204, không có thân | 3.2 |
 | A8 | `GET /api/thong-ke/ban-chay?TuNgay&DenNgay&MaDanhMuc&SoLuongToiThieu` | `EXEC dbo.sp_ThongKeBanChay` (2B, mục 2.3 SP2) | 200, mảng | 3.3 (khung Bán chạy) |
-| A9 | `GET /api/khach-hang/:MaKhachHang/xep-hang?Nam` | `SELECT dbo.fn_XepHangKhachHang(@MaKhachHang, @Nam)` (2C); `MaKhachHang` là `MaNguoiDung` của khách | 200, `{"XepHang": "Vàng"}` | 3.3 (khung Hạng khách hàng) |
 | A10 | `GET /api/don-hang/:MaDonHang/so-tien-hoan` | `SELECT dbo.fn_SoTienConPhaiHoan(@MaDonHang)` (3B) | 200, `{"SoTienConPhaiHoan": 87000, "ThongBao": null}` | 3.3 (khung Hoàn tiền) |
 
 ### Thân yêu cầu của A5 và A6
@@ -113,9 +112,7 @@ Mỗi phần tử có `MaPhienBan`, `MaSanPham`, `TenSanPham`, `TenPhienBan`, `M
 
 Từ khóa tìm theo nghĩa đen trên tên sản phẩm hoặc tên phiên bản. Chọn danh mục cha lấy cả các cấp con. `SapXepTheo` nhận `Ten`, `Gia`, `DanhMuc`, còn `Chieu` nhận `ASC`, `DESC`. Khi bằng nhau ở cột sắp xếp, dùng `MaPhienBan` tăng dần. Các lỗi nghiệp vụ gồm `55001` (khoảng giá), `55002` (cột sắp xếp), `55003` (chiều sắp xếp), `55004` (trạng thái) và `55005` (danh mục không tồn tại).
 
-### Kết quả của A9 và A10
-
-- **A9:** hàm trả chuỗi. Nếu chuỗi bắt đầu bằng `LỖI:`, backend trả **400** `{"maLoi": 54000, "thongBao": "<chuỗi sau LỖI:>"}`; ngược lại trả 200.
+### Kết quả của A10
 - **A10:** hàm trả số. Số không âm thì trả 200, `ThongBao` là `null`. Số âm thì backend dịch theo bảng của 3B trong sql-contract (−1 đơn không tồn tại, −2 đơn chưa ở trạng thái Đã hủy, −3 còn giao dịch đang chờ) và trả **400** `{"maLoi": -2, "thongBao": "Đơn DH0003 chưa ở trạng thái Đã hủy."}`.
 
 ## 6. Cách BE gọi SQL
@@ -131,7 +128,6 @@ Kiểm tra trước ở frontend chỉ để báo lỗi sớm. SP vẫn là nơi
 | 3.1 | Đủ các trường bắt buộc; giá là số nguyên > 0. Chọn sản phẩm đồ uống thì hiện ô dung tích (> 0) và ẩn ô khối lượng; chọn topping thì ngược lại |
 | 3.2 | Giá từ ≤ giá đến; xóa thì hỏi xác nhận trước; nút Xóa mờ khi `CoTheXoa` là `false` |
 | 3.3 Bán chạy | Từ ngày ≤ đến ngày; số lượng tối thiểu là số nguyên ≥ 0 |
-| 3.3 Hạng khách | Năm là số có 4 chữ số |
 
 ## 8. Chạy thử local
 
@@ -168,8 +164,8 @@ type HoatDong = 'Hoạt động' | 'Ngừng hoạt động';
 | 400 | `57000` | Dữ liệu sai kiểu, thiếu trường hoặc ngoài miền giá trị. Hiện lỗi và giữ phần người dùng đã nhập. |
 | 400 | `57001` | Mã giảm không hợp lệ, hết hạn, ngoài phạm vi, chưa đạt ngưỡng hoặc hết lượt. Hiện lý do và cho khách bỏ hoặc đổi mã. |
 | 400 | `57002` | Topping kèm sai loại hoặc số phần không phải bội số của số ly. Hiện lỗi cạnh dòng giỏ. |
-| 401 | `57003` | Chưa đăng nhập, phiên hết hạn hoặc thông tin đăng nhập không hợp lệ. Điều hướng đăng nhập khi truy cập trang yêu cầu phiên. |
-| 403 | `57004` | Thiếu quyền, tài khoản bị khóa hoặc `X-CSRF-Token` sai. Với token hết hạn, lấy token mới và yêu cầu người dùng thử lại. |
+| 401 | `57003` | Chưa đăng nhập hoặc phiên hết hiệu lực. Điều hướng về đăng nhập khi đang gọi API yêu cầu phiên. |
+| 403 | `57004` | Tài khoản hiện tại thiếu quyền. |
 | 404 | `57005` | Không có tài nguyên trong phạm vi được phép truy cập. Dùng chung cho địa chỉ, giỏ, đơn hoặc dòng của người khác. |
 | 409 | `57006` | Giỏ thay đổi, phiên bản ngừng bán, báo giá hết hạn hoặc giá/phí thay đổi. Tải lại giỏ, tính lại và để khách xác nhận lại. |
 | 409 | `57007` | Trạng thái đơn hoặc giao dịch đã thay đổi, hoặc chưa đủ điều kiện hủy/giao/hoàn. Tải lại chi tiết. |
@@ -177,6 +173,10 @@ type HoatDong = 'Hoạt động' | 'Ngừng hoạt động';
 | 409 | `57009` | Đối tượng đang được tham chiếu hoặc thay đổi tạo chu trình danh mục. |
 | 503 | `57010` | Dịch vụ thanh toán hoặc phiên bản DB cần cho thao tác chưa sẵn sàng. FE giữ mã đơn và tải lại trạng thái trước khi thử lại. |
 | 400 | `57011` | Địa chỉ nằm ngoài phạm vi giao demo. FE yêu cầu khách chọn địa chỉ TP. Hồ Chí Minh. |
+| 401 | `57013` | Tên đăng nhập hoặc mật khẩu không đúng. |
+| 403 | `57014` | Tài khoản bị khóa. Chỉ trả mã này khi mật khẩu đúng. |
+| 403 | `57015` | Thiếu token CSRF hoặc token sai. FE lấy token mới và thử lại yêu cầu một lần. |
+| 429 | `57016` | Đã vượt giới hạn đăng nhập trong phiên. Header `Retry-After` trả thời gian chờ tính bằng giây. |
 | 400 | `57012` | Tiền món sau giảm bằng 0 nên không thể ghi khoản ứng COD. FE cho khách đổi sang Trực tuyến. |
 | 500 | `0` | Lỗi hệ thống. Hiện thông báo mặc định. |
 
@@ -466,7 +466,7 @@ type TaiKhoanQuanTri = {
 | `GET /admin/tai-khoan` | QTV | `TuKhoa?`, `TrangThai?`, phân trang. Tìm theo tên đăng nhập hoặc họ tên, sắp theo tên đăng nhập rồi mã. Trả `200 Trang<TaiKhoanQuanTri>`. |
 | `PATCH /admin/tai-khoan/:MaTaiKhoan/trang-thai` | QTV | `{ TrangThai: TrangThaiTaiKhoan }`. Trả `200 TaiKhoanQuanTri`. Gửi lại cùng trạng thái trả trạng thái hiện tại. Tự khóa tài khoản đang dùng trả `409/57007`. |
 
-BE xác thực trường hồ sơ theo lược đồ và giữ địa chỉ, tên người nhận đã chụp trên các đơn cũ. Danh sách tài khoản không trả mật khẩu hay hash. Khóa tài khoản thu hồi mọi phiên của tài khoản đó và chặn đăng nhập. Yêu cầu dùng phiên đã thu hồi trả `401/57003`. Đăng nhập đúng thông tin vào tài khoản đang khóa trả `403/57004`. Sau khi mở khóa, người dùng đăng nhập lại. Khóa/mở khóa chỉ đổi `TAI_KHOAN.TrangThai`. Quyền QTV vẫn cần `TrangThaiQuyen = Còn hiệu lực`, nên mở khóa `ND013` không khôi phục quyền QTV.
+BE xác thực trường hồ sơ theo lược đồ và giữ địa chỉ, tên người nhận đã chụp trên các đơn cũ. Danh sách tài khoản không trả mật khẩu hay hash. Khóa tài khoản thu hồi mọi phiên của tài khoản đó và chặn đăng nhập. Yêu cầu dùng phiên đã thu hồi trả `401/57003`. Đăng nhập đúng thông tin vào tài khoản đang khóa trả `403/57014`. Sau khi mở khóa, người dùng đăng nhập lại. Khóa/mở khóa chỉ đổi `TAI_KHOAN.TrangThai`. Quyền QTV vẫn cần `TrangThaiQuyen = Còn hiệu lực`, nên mở khóa `ND013` không khôi phục quyền QTV.
 
 ### 9.9. Chi tiết các chỉ số báo cáo
 

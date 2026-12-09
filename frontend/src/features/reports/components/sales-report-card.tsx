@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { BarChart3 } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import * as React from 'react';
 import { Link } from 'react-router-dom';
 
@@ -20,12 +20,13 @@ import { SqlApiError } from '../../../types/api';
 import { getSalesReport, getSalesReportDetail } from '../api/reports-api';
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
 }
 
 function monthStartIso(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+  return todayIso().slice(0, 8) + '01';
 }
 
 const ORDER_METRICS: {
@@ -33,27 +34,29 @@ const ORDER_METRICS: {
   label: string;
   isMoney?: boolean;
 }[] = [
-  { key: 'SoDonHoanTat', label: 'Số đơn hoàn tất' },
-  { key: 'DoanhThuTienMon', label: 'Doanh thu tiền món', isMoney: true },
-  { key: 'PhiGiaoKhachTra', label: 'Phí giao khách trả', isMoney: true },
   { key: 'TongKhachTra', label: 'Tổng khách trả', isMoney: true },
-  { key: 'SoDonDaHuy', label: 'Số đơn đã hủy' },
+  { key: 'DoanhThuTienMon', label: 'Doanh thu tiền món', isMoney: true },
+  { key: 'SoDonHoanTat', label: 'Đơn hoàn tất' },
+  { key: 'SoDonDaHuy', label: 'Đơn đã hủy' },
 ];
+
+const SHIPPING = { key: 'PhiGiaoKhachTra', label: 'Phí giao khách trả', isMoney: true } as const;
 
 const TX_METRICS: {
   key: ChiSoBaoCao;
   label: string;
   isMoney?: boolean;
 }[] = [
-  { key: 'TongUngCODDaNhan', label: 'Tổng ứng COD đã nhận', isMoney: true },
+  { key: 'TongTienMatTaiQuan', label: 'Tiền mặt tại quán', isMoney: true },
+  { key: 'TongUngCODDaNhan', label: 'Tiền ứng COD', isMoney: true },
   {
     key: 'TongThuTrucTuyenMoPhong',
-    label: 'Tổng thu trực tuyến (mô phỏng)',
+    label: 'Thu trực tuyến (mô phỏng)',
     isMoney: true,
   },
   {
     key: 'TongHoanTrucTuyenMoPhong',
-    label: 'Tổng hoàn trực tuyến (mô phỏng)',
+    label: 'Hoàn trực tuyến (mô phỏng)',
     isMoney: true,
   },
 ];
@@ -123,30 +126,28 @@ export function SalesReportCard() {
     Math.ceil((detail?.TongSo ?? 0) / 10),
   );
 
-  const isTxMetric =
-    selectedMetric === 'TongUngCODDaNhan' ||
-    selectedMetric === 'TongThuTrucTuyenMoPhong' ||
-    selectedMetric === 'TongHoanTrucTuyenMoPhong';
+  const isTxMetric = TX_METRICS.some((metric) => metric.key === selectedMetric);
+  const metricLabel = [...ORDER_METRICS, SHIPPING, ...TX_METRICS].find((metric) => metric.key === selectedMetric)?.label;
+  const detailHeading = React.useRef<HTMLHeadingElement>(null);
+  React.useEffect(() => {
+    if (selectedMetric) detailHeading.current?.focus();
+  }, [selectedMetric]);
+
+  function selectMetric(metric: ChiSoBaoCao) {
+    setSelectedMetric(metric);
+    setDetailPage(1);
+  }
 
   return (
-    <section className="space-y-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <BarChart3 className="h-5 w-5 text-[var(--accent-primary)]" />
-          <div>
-            <h2 className="text-lg font-semibold">
-              Báo cáo doanh thu &amp; đối soát dòng tiền
-            </h2>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Tách biệt số liệu đơn hàng hoàn tất/hủy và số liệu giao dịch thu/hoàn. Bấm vào từng chỉ số để xem chi tiết.
-            </p>
-          </div>
-        </div>
+    <section className="space-y-6 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <h2 className="text-lg font-semibold">Doanh thu theo kỳ</h2>
 
-        <form onSubmit={handleApply} className="flex flex-wrap items-end gap-2">
+        <form onSubmit={handleApply} className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
-            <label className="text-xs text-[var(--text-secondary)]">Từ ngày</label>
+            <label htmlFor="sales-from" className="text-xs text-[var(--text-secondary)]">Từ ngày</label>
             <Input
+              id="sales-from"
               type="date"
               value={tuNgay}
               onChange={(e) => setTuNgay(e.target.value)}
@@ -154,8 +155,9 @@ export function SalesReportCard() {
             />
           </div>
           <div className="space-y-1">
-            <label className="text-xs text-[var(--text-secondary)]">Đến ngày</label>
+            <label htmlFor="sales-to" className="text-xs text-[var(--text-secondary)]">Đến ngày</label>
             <Input
+              id="sales-to"
               type="date"
               value={denNgay}
               onChange={(e) => setDenNgay(e.target.value)}
@@ -163,7 +165,7 @@ export function SalesReportCard() {
             />
           </div>
           <Button type="submit" size="sm" disabled={reportQuery.isFetching}>
-            Xem báo cáo
+            Áp dụng
           </Button>
         </form>
       </div>
@@ -178,59 +180,51 @@ export function SalesReportCard() {
         code={apiError?.code}
       />
 
+      {reportQuery.isPending && <p role="status" className="text-sm text-[var(--text-secondary)]">Đang tải báo cáo…</p>}
       {data && (
-        <div className="space-y-4">
+        <div className="space-y-5">
           <div className="space-y-2">
-            <h3 className="text-sm font-medium text-[var(--text-secondary)]">
-              Nhóm Đơn hàng (theo mốc hoàn tất / hủy)
-            </h3>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <h3 className="text-sm font-semibold">Đơn hàng hoàn tất và đã hủy</h3>
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
               {ORDER_METRICS.map((m) => (
                 <button
                   key={m.key}
                   type="button"
-                  onClick={() => {
-                    setSelectedMetric(m.key);
-                    setDetailPage(1);
-                  }}
-                  className={`rounded-md border p-3 text-left transition-colors ${
-                    selectedMetric === m.key
-                      ? 'border-[var(--accent-primary)] bg-[var(--bg-muted)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent-primary)]'
-                  }`}
+                  onClick={() => selectMetric(m.key)}
+                  aria-pressed={selectedMetric === m.key}
+                  className="min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-left hover:border-[var(--accent-primary)] aria-pressed:border-[var(--accent-primary)] aria-pressed:bg-[var(--bg-muted)] sm:p-4"
                 >
-                  <p className="text-xs text-[var(--text-secondary)]">{m.label}</p>
-                  <p className="mt-1 text-lg font-semibold tabular-nums text-[var(--text-primary)]">
+                  <span className="flex items-center justify-between gap-1 text-xs text-[var(--text-secondary)]">
+                    {m.label}<ArrowUpRight size={14} className="shrink-0" aria-hidden="true" />
+                  </span>
+                  <span className="mt-2 block wrap-anywhere text-base font-semibold tabular-nums sm:text-xl">
                     {m.isMoney ? formatVnd(data[m.key]) : data[m.key]}
-                  </p>
+                  </span>
                 </button>
               ))}
             </div>
+            <button type="button" onClick={() => selectMetric(SHIPPING.key)} aria-pressed={selectedMetric === SHIPPING.key}
+              className="flex items-center gap-2 rounded-md px-2 py-1 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] aria-pressed:bg-[var(--bg-muted)]">
+              {SHIPPING.label} <strong className="text-[var(--text-primary)]">{formatVnd(data[SHIPPING.key])}</strong>
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </button>
           </div>
 
-          <div className="space-y-2">
-            <h3 className="text-sm font-medium text-[var(--text-secondary)]">
-              Nhóm Giao dịch (theo mốc hoàn tất giao dịch Thành công)
-            </h3>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
+            <h3 className="text-sm font-semibold">Giao dịch thành công</h3>
+            <div className="grid gap-1 rounded-lg bg-[var(--bg-muted)] p-1 md:grid-cols-2">
               {TX_METRICS.map((m) => (
                 <button
                   key={m.key}
                   type="button"
-                  onClick={() => {
-                    setSelectedMetric(m.key);
-                    setDetailPage(1);
-                  }}
-                  className={`rounded-md border p-3 text-left transition-colors ${
-                    selectedMetric === m.key
-                      ? 'border-[var(--accent-primary)] bg-[var(--bg-muted)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent-primary)]'
-                  }`}
+                  onClick={() => selectMetric(m.key)}
+                  aria-pressed={selectedMetric === m.key}
+                  className="flex items-center justify-between gap-2 rounded-md px-3 py-2.5 text-left hover:bg-[var(--bg-card)] aria-pressed:bg-[var(--bg-card)]"
                 >
-                  <p className="text-xs text-[var(--text-secondary)]">{m.label}</p>
-                  <p className="mt-1 text-lg font-semibold tabular-nums text-[var(--accent-primary)]">
-                    {formatVnd(data[m.key])}
-                  </p>
+                  <span className="text-sm text-[var(--text-secondary)]">{m.label}</span>
+                  <span className="flex shrink-0 items-center gap-1.5 text-sm font-semibold tabular-nums">
+                    {formatVnd(data[m.key])}<ArrowUpRight size={14} aria-hidden="true" />
+                  </span>
                 </button>
               ))}
             </div>
@@ -241,9 +235,8 @@ export function SalesReportCard() {
       {selectedMetric && (
         <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold">
-              Chi tiết chỉ số: <span className="font-mono">{selectedMetric}</span>{' '}
-              ({detail?.TongSo ?? 0} dòng)
+            <h3 ref={detailHeading} tabIndex={-1} className="scroll-mt-20 text-sm font-semibold">
+              {metricLabel} {detail && <span className="font-normal text-[var(--text-secondary)]">· {detail.TongSo} bản ghi</span>}
             </h3>
             <Button
               variant="ghost"

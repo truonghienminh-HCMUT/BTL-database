@@ -8,6 +8,7 @@ import { AdminReviewsPage } from '../../features/admin-catalog/components/admin-
 import { AdminShippingPage } from '../../features/admin-catalog/components/admin-shipping-page';
 import { AdminOrderDetailPage } from '../../features/admin-orders/components/admin-order-detail-page';
 import { AdminOrdersPage } from '../../features/admin-orders/components/admin-orders-page';
+import { CounterOrderForm } from '../../features/admin-orders/components/counter-order-form';
 import { ForbiddenPage } from '../../features/auth/components/forbidden-page';
 import { LoginPage } from '../../features/auth/components/login-page';
 import { NotFoundPage } from '../../features/auth/components/not-found-page';
@@ -131,6 +132,16 @@ export function AppShell() {
         }
       />
 
+      <Route
+        path="/admin/counter"
+        element={
+          <RequireRole role="QuanTriVien">
+            <DashboardShell>
+              <CounterOrderForm />
+            </DashboardShell>
+          </RequireRole>
+        }
+      />
       <Route
         path="/admin/orders"
         element={

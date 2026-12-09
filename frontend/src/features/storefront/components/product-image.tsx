@@ -1,6 +1,7 @@
 ﻿import { Coffee, IceCreamBowl } from 'lucide-react';
 import * as React from 'react';
 
+import { productImageUrl } from '../../../lib/product-image-url';
 import { cn } from '../../../lib/utils';
 import type { Mon } from '../../../types/storefront.types';
 
@@ -66,7 +67,7 @@ export function ProductImage({
       const illustration = demoImages[`../../../assets/storefront/${demo[1].toLowerCase()}.webp`];
       if (illustration) illustrations.add(illustration);
     } else if (url.trim()) {
-      sources.add(url);
+      sources.add(productImageUrl(url));
     }
   }
 

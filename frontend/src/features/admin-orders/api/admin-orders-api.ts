@@ -3,10 +3,32 @@ import type { PaginatedResponse } from '../../../types/api';
 import type {
   ChiTietDonQuanTri,
   ChuyenTrangThaiPayload,
+  DongGioNhap,
   DonTomTat,
   GiaoDich,
   TrangThaiDon,
 } from '../../../types/cart-order.types';
+
+export interface CounterCustomer {
+  MaNguoiDung: string;
+  Ho: string;
+  TenGoi: string;
+  SoDienThoai: string;
+}
+
+export function findCounterCustomers(keyword: string): Promise<CounterCustomer[]> {
+  return api.get('/ban-hang/admin/don-hang/tai-quan/khach-hang', { params: { TuKhoa: keyword } });
+}
+
+export function createCounterOrder(payload: {
+  MaYeuCau: string;
+  MaKhachHang?: string;
+  ViTriTaiQuan: string | null;
+  GhiChuChung: string | null;
+  DanhSach: DongGioNhap[];
+}): Promise<DonTomTat> {
+  return api.post('/ban-hang/admin/don-hang/tai-quan', payload);
+}
 
 export interface AdminOrdersParams {
   MaDonHang?: string;

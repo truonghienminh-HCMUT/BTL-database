@@ -10,16 +10,14 @@ Backend dùng Node.js 24, Express và SQL Server. Các route bán hàng ở `/ap
 
 ## Tài khoản và chạy demo
 
-Đặt `PAYMENT_DEMO=true` trong môi trường demo. Cài mật khẩu website cho các tài khoản seed bằng PowerShell trong thư mục `backend/`:
+Đặt `PAYMENT_DEMO=true` trong môi trường demo. Cài mật khẩu website và voucher mẫu trong thư mục `backend/`:
 
 ```powershell
-$env:DEMO_SEED_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Nhap mat khau website demo' -AsSecureString)).Password
 npm.cmd run seed:demo-auth
-Remove-Item Env:DEMO_SEED_PASSWORD
 npm.cmd run dev
 ```
 
-Mật khẩu website demo có từ 8 đến 72 byte UTF-8. Khi đăng nhập, dùng giá trị `DEMO_SEED_PASSWORD` đã đặt lúc seed (xem trong `backend/.env` nếu đã lưu cấu hình local). `DB_PASSWORD` dùng cho kết nối SQL Server. Script thay giá trị `DEMO-ONLY-*` bằng mã băm và bỏ qua tài khoản đã cài khi chạy lại.
+Mật khẩu website mặc định là `Demo123@`. Có thể đặt giá trị khác từ 8 đến 72 byte UTF-8 trong `DEMO_SEED_PASSWORD`. Mỗi lần chạy cập nhật mật khẩu của 13 tài khoản mẫu và tạo các voucher mẫu còn thiếu. `DB_PASSWORD` dùng cho kết nối SQL Server.
 
 ### Tài khoản và hồ sơ mẫu
 

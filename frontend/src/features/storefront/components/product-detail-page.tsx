@@ -42,7 +42,7 @@ export function ProductDetailPage() {
   });
 
   const reviewsQuery = useQuery({
-    queryKey: ['public-product-reviews', maSanPham, reviewPage],
+    queryKey: ['public-product-reviews', maSanPham, reviewPage, user?.MaNguoiDung],
     queryFn: () => getPublicProductReviews(maSanPham, reviewPage, 5),
     enabled: Boolean(maSanPham),
   });
@@ -418,6 +418,12 @@ export function ProductDetailPage() {
                   </span>
                 </div>
                 {rev.NoiDung && <p className="text-sm">{rev.NoiDung}</p>}
+                {rev.DonHangCuaBan && (
+                  <Link to={`/orders/${encodeURIComponent(rev.DonHangCuaBan)}`}
+                    className="text-sm font-medium text-[var(--accent-primary)] underline underline-offset-2">
+                    Xem đơn của bạn
+                  </Link>
+                )}
               </div>
             ))}
 

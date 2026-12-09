@@ -92,10 +92,6 @@ test('Báo cáo giữ mặc định SQL, đọc giá trị hàm và trả lỗi 
             assert.equal(params.TuNgay.toISOString().slice(0, 10), '2026-12-01');
             return { recordset: [{ XepHang: '1', DoanhThu: 87000, DonGiaBinhQuan: 43500 }] };
         }
-        if (name.includes('dbo.fn_XepHangKhachHang')) {
-            assert.equal(params.Nam, 2026);
-            return { recordset: [{ XepHang: 'LỖI: Khách hàng không tồn tại.' }] };
-        }
         assert.match(name, /dbo\.fn_SoTienConPhaiHoan/);
         if (params.MaDonHang === 'DH0001') return { recordset: [{ SoTienConPhaiHoan: 87000 }] };
         if (params.MaDonHang === 'DH0002') return { recordset: [{ SoTienConPhaiHoan: -2 }] };
@@ -106,8 +102,7 @@ test('Báo cáo giữ mặc định SQL, đọc giá trị hàm và trả lỗi 
     assert.deepEqual(await statistics.json(), [{ XepHang: 1, DoanhThu: 87000, DonGiaBinhQuan: 43500 }]);
 
     const rank = await fetch(`${baseUrl}/khach-hang/KH0/xep-hang?Nam=2026`);
-    assert.equal(rank.status, 400);
-    assert.deepEqual(await rank.json(), { maLoi: 54000, thongBao: 'Khách hàng không tồn tại.' });
+    assert.equal(rank.status, 404);
 
     const refund = await fetch(`${baseUrl}/don-hang/DH0001/so-tien-hoan`);
     assert.equal(refund.status, 200);

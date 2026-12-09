@@ -17,6 +17,7 @@ import {
 import { formatDateTime, formatVnd } from '../../../lib/api-client';
 import { SqlApiError } from '../../../types/api';
 import type { TrangThaiDon } from '../../../types/cart-order.types';
+import { useOrderEvents } from '../../orders/hooks/use-order-events';
 import { getAdminOrders } from '../api/admin-orders-api';
 
 const ORDER_STATUSES: ('' | TrangThaiDon)[] = [
@@ -37,6 +38,8 @@ export function AdminOrdersPage() {
   const [trang, setTrang] = React.useState(1);
   const kichThuoc = 15;
 
+  useOrderEvents({ scope: 'admin' });
+
   const ordersQuery = useQuery({
     queryKey: ['admin-orders', maDonHang, status, tuNgay, denNgay, trang],
     queryFn: () =>
@@ -48,6 +51,7 @@ export function AdminOrdersPage() {
         Trang: trang,
         KichThuoc: kichThuoc,
       }),
+    refetchOnWindowFocus: true,
   });
 
   const apiError =
@@ -60,12 +64,11 @@ export function AdminOrdersPage() {
 
   return (
     <div className="space-y-6">
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Quản lý đơn hàng</h1>
-        <p className="text-sm text-[var(--text-secondary)]">
-          Xác nhận, chuẩn bị, phân công giao hàng, ghi ứng COD và xử lý hoàn tiền.
-        </p>
+        <Button asChild><Link to="/admin/counter">Đặt món tại quán</Link></Button>
       </div>
+
 
       <div className="grid grid-cols-1 gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:grid-cols-2 lg:grid-cols-5">
         <div className="space-y-1">
@@ -160,6 +163,7 @@ export function AdminOrdersPage() {
                 <TableRow>
                   <TableHead>Mã đơn</TableHead>
                   <TableHead>Thời điểm đặt</TableHead>
+                  <TableHead>Hình thức</TableHead>
                   <TableHead>Phương thức</TableHead>
                   <TableHead>Trạng thái</TableHead>
                   <TableHead className="text-right">Tiền món sau giảm</TableHead>
@@ -174,6 +178,7 @@ export function AdminOrdersPage() {
                       {order.MaDonHang}
                     </TableCell>
                     <TableCell>{formatDateTime(order.ThoiDiemDat)}</TableCell>
+                    <TableCell>{order.HinhThucNhan}</TableCell>
                     <TableCell>{order.PhuongThucTT}</TableCell>
                     <TableCell>
                       <Badge

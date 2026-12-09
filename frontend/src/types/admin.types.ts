@@ -68,6 +68,7 @@ export interface BaoCaoBanHang {
   PhiGiaoKhachTra: number;
   TongKhachTra: number;
   TongUngCODDaNhan: number;
+  TongTienMatTaiQuan: number;
   TongThuTrucTuyenMoPhong: number;
   TongHoanTrucTuyenMoPhong: number;
   SoDonDaHuy: number;
@@ -82,6 +83,7 @@ export type ChiSoTheoDon =
 
 export type ChiSoTheoGiaoDich =
   | 'TongUngCODDaNhan'
+  | 'TongTienMatTaiQuan'
   | 'TongThuTrucTuyenMoPhong'
   | 'TongHoanTrucTuyenMoPhong';
 

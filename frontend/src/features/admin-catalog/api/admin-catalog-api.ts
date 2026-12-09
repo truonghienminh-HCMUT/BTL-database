@@ -49,18 +49,28 @@ export function getAdminProducts(
 
 export function createAdminProduct(
   payload: SanPhamNhap,
+  photos: File[] = [],
 ): Promise<SanPhamQuanTri> {
-  return api.post('/ban-hang/admin/san-pham', payload);
+  return api.post('/ban-hang/admin/san-pham', productBody(payload, photos));
 }
 
 export function updateAdminProduct(
   maSanPham: string,
   payload: SanPhamNhap,
+  photos: File[] = [],
 ): Promise<SanPhamQuanTri> {
   return api.put(
     `/ban-hang/admin/san-pham/${encodeURIComponent(maSanPham)}`,
-    payload,
+    productBody(payload, photos),
   );
+}
+
+function productBody(payload: SanPhamNhap, photos: File[]) {
+  if (!photos.length) return payload;
+  const form = new FormData();
+  form.append('sanPham', JSON.stringify(payload));
+  photos.forEach((photo) => form.append('anh', photo));
+  return form;
 }
 
 export function getAdminDiscounts(

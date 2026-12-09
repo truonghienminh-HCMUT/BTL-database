@@ -1,10 +1,12 @@
 import { useMutation } from '@tanstack/react-query';
 import { ReceiptText } from 'lucide-react';
 import * as React from 'react';
+import { Link } from 'react-router-dom';
 
 import { Button } from '../../../components/ui/button';
 import { ErrorBanner } from '../../../components/ui/error-banner';
 import { Input } from '../../../components/ui/input';
+import { formatVnd } from '../../../lib/api-client';
 import { SqlApiError } from '../../../types/api';
 import { getOrderRefund } from '../api/reports-api';
 
@@ -51,19 +53,16 @@ export function RefundCheckCard() {
   }
 
   return (
-    <section className="space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
+    <section className="max-w-2xl space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
       <div className="flex items-center gap-2">
         <ReceiptText className="h-5 w-5 text-[var(--accent-primary)]" />
         <div>
           <h2 className="text-lg font-semibold">Đối soát số tiền còn phải hoàn</h2>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Gọi hàm fn_SoTienConPhaiHoan(@MaDonHang) theo SC15 &amp; SC16
-          </p>
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-3">
-        <div className="space-y-1">
+      <form onSubmit={handleSubmit} className="flex flex-wrap items-end gap-3">
+        <div className="min-w-44 flex-1 space-y-1">
           <label
             htmlFor="refund-ma-don-hang"
             className="text-xs text-[var(--text-secondary)]"
@@ -75,10 +74,12 @@ export function RefundCheckCard() {
             value={maDonHang}
             onChange={(e) => setMaDonHang(e.target.value)}
             placeholder="VD: DH0001"
+            maxLength={20}
+            required
           />
         </div>
 
-        <Button type="submit" className="w-full" disabled={mutation.isPending}>
+        <Button type="submit" disabled={mutation.isPending || !maDonHang.trim()}>
           {mutation.isPending ? 'Đang kiểm tra...' : 'Kiểm tra hoàn tiền'}
         </Button>
       </form>
@@ -89,12 +90,18 @@ export function RefundCheckCard() {
         <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm text-[var(--text-secondary)]">
-              Số tiền còn phải hoàn:
+              Số tiền còn phải hoàn
             </span>
             <span className="text-lg font-semibold tabular-nums text-[var(--accent-primary)]">
-              {new Intl.NumberFormat('vi-VN').format(amount)} VNĐ
+              {formatVnd(amount)}
             </span>
           </div>
+          {mutation.variables && (
+            <Link to={`/admin/orders/${encodeURIComponent(mutation.variables)}`}
+              className="mt-2 inline-block text-sm text-[var(--accent-primary)] underline underline-offset-2">
+              Xem đơn {mutation.variables}
+            </Link>
+          )}
         </div>
       )}
     </section>

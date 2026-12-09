@@ -17,7 +17,71 @@
 }
 
 .coffee-hero,
+.coffee-vouchers,
 .coffee-catalog { grid-column: 2; }
+
+.coffee-vouchers { min-width: 0; padding-block: 1.4rem 0; }
+
+.coffee-voucher-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .35rem 1rem;
+  margin-bottom: .7rem;
+  color: var(--coffee-ink);
+}
+
+.coffee-voucher-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+
+.coffee-voucher-list {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: min(100%, max(16.5rem, calc((100% - 1.95rem) / 4)));
+  gap: .65rem;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  padding: .15rem .15rem .7rem;
+}
+
+.coffee-voucher {
+  display: grid;
+  grid-template-columns: minmax(5.25rem, 30%) minmax(0, 1fr);
+  border: 1px solid var(--coffee-line);
+  border-radius: .75rem;
+  overflow: hidden;
+  background: var(--bg-card);
+  scroll-snap-align: start;
+}
+
+.coffee-voucher-value {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: .25rem;
+  padding: .5rem .25rem;
+  border-inline-end: 1px dashed var(--coffee-hero-gold);
+  background: var(--coffee-noel-ribbon-hover);
+  color: var(--coffee-snow-white);
+  text-align: center;
+}
+
+.coffee-voucher-value strong { font-size: 1.1rem; }
+.coffee-voucher-value span { font-size: .72rem; }
+.coffee-voucher-body { padding: .7rem; }
+.coffee-voucher-body h3 { font-size: .9rem; font-weight: 700; }
+.coffee-voucher-body p { margin-block: .25rem .5rem; font-size: .75rem; color: var(--text-secondary); }
+.coffee-voucher-body .coffee-voucher-code { margin-block: .3rem; color: var(--coffee-ink); overflow-wrap: anywhere; }
+.coffee-voucher-actions { display: flex; align-items: center; min-height: 1.75rem; margin-block: .3rem; }
+.coffee-voucher details { font-size: .75rem; color: var(--text-secondary); }
+.coffee-voucher summary { cursor: pointer; text-decoration: underline; text-underline-offset: .15em; }
 
 .coffee-hero {
   position: relative;
@@ -75,22 +139,22 @@
 
 .coffee-hero-label {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: .45rem;
   margin-bottom: .85rem;
   color: var(--coffee-hero-gold);
   font-size: .9rem;
   font-weight: 650;
+  line-height: 1.35;
 }
 
 .coffee-hero[data-season='noel'] .coffee-hero-label {
-  padding: .32rem .75rem;
+  padding: .3rem .75rem .3rem .3rem;
   border: 1px solid color-mix(in srgb, var(--coffee-hero-gold) 56%, transparent);
   border-radius: 2rem;
   color: var(--storefront-cream);
 }
-
-.coffee-hero[data-season='noel'] .coffee-hero-label svg { flex: none; color: var(--coffee-hero-gold); }
 
 .coffee-hero-copy p {
   max-width: 32ch;
@@ -182,8 +246,7 @@
   transform: scale(1.35);
 }
 
-.coffee-snow,
-.coffee-snow-toggle { display: none; }
+.coffee-snow { display: none; }
 
 .coffee-hero-image {
   display: block;
@@ -252,6 +315,10 @@
   border-radius: .9rem;
   background: var(--bg-card);
   box-shadow: 0 .35rem 1.25rem color-mix(in srgb, var(--coffee-ink) 6%, transparent);
+}
+
+@media (min-width: 1001px) {
+  .coffee-menu:has(.coffee-vouchers) .coffee-category-sidebar { grid-row: 1 / span 3; }
 }
 
 .coffee-category-heading,
@@ -438,25 +505,6 @@
     animation: coffee-snowfall var(--flake-duration) var(--flake-delay) linear infinite;
   }
 
-  .coffee-snow-toggle {
-    position: absolute;
-    z-index: 2;
-    inset: .85rem .85rem auto auto;
-    display: inline-flex;
-    min-height: 2.75rem;
-    align-items: center;
-    gap: .35rem;
-    padding: .25rem .65rem;
-    border: 1px solid var(--storefront-header-line);
-    border-radius: 2rem;
-    background: var(--coffee-ink);
-    color: var(--storefront-cream);
-    cursor: pointer;
-    font-size: .8rem;
-  }
-
-  .coffee-snow-toggle[aria-pressed='true'] svg { color: var(--coffee-hero-gold); }
-  .coffee-snow-toggle:focus-visible { outline-color: var(--storefront-cream); }
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
@@ -504,6 +552,7 @@
 @media (max-width: 52rem) {
   .coffee-menu { grid-template-columns: minmax(0, 1fr); }
   .coffee-hero,
+  .coffee-vouchers,
   .coffee-catalog { grid-column: 1; }
 
   .coffee-category-sidebar {

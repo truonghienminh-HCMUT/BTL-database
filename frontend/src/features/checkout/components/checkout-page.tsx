@@ -12,6 +12,7 @@ import { SqlApiError } from '../../../types/api';
 import type { BaoGia, PhuongThucTT } from '../../../types/cart-order.types';
 import { createOrder, getCart, previewOrder } from '../../cart/api/cart-api';
 import { getAddresses } from '../../profile/api/address-api';
+import { useVouchers } from '../../vouchers/voucher-api';
 
 function formatCountdown(ms: number): string {
   if (ms <= 0) return '00:00';
@@ -24,6 +25,8 @@ function formatCountdown(ms: number): string {
 export function CheckoutPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const vouchers = useVouchers();
+  const availableVouchers = vouchers.data?.DanhSach ?? [];
 
   const [selectedAddressId, setSelectedAddressId] = React.useState('');
   const [phuongThucTT, setPhuongThucTT] = React.useState<PhuongThucTT>('COD');
@@ -308,6 +311,23 @@ export function CheckoutPage() {
 
           <section className="storefront-panel space-y-3">
             <h2>Mã giảm giá và ghi chú</h2>
+              {availableVouchers.length > 0 && (
+                <label className="block space-y-1 text-sm">
+                  <span>Voucher khả dụng</span>
+                  <select className="h-9 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5"
+                    value={availableVouchers.some((voucher) => voucher.ChuoiMaSuDung === chuoiMaSuDung) ? chuoiMaSuDung : ''}
+                    onChange={(event) => {
+                      setChuoiMaSuDung(event.target.value);
+                      setQuote(null);
+                      setDiscountError(null);
+                    }}>
+                    <option value="">Chọn voucher</option>
+                    {availableVouchers.map((voucher) => (
+                      <option key={voucher.MaDinhDanh} value={voucher.ChuoiMaSuDung}>{voucher.TenChuongTrinh}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
             <div className="flex flex-col gap-2 sm:flex-row">
               <Input
                 value={chuoiMaSuDung}

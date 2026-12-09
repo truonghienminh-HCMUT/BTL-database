@@ -19,6 +19,11 @@ Trước khi chạy dự án trên máy mới, cần cài đặt sẵn:
 
 ## 2. Hướng dẫn chạy nhanh (Database + Backend + Frontend)
 
+**Nếu đã có CSDL local**, chọn đúng DB hiện tại trong SSMS và chạy toàn bộ
+[database/schema/extend_storefront.sql](database/schema/extend_storefront.sql) bằng tài khoản quản trị.
+Script nâng cấp luồng đơn tại quán trên dữ liệu hiện có.
+Nếu dựng DB mới theo bước dưới, bản gộp đã bao gồm nâng cấp này.
+
 ### Bước 1: Dựng Database trên SQL Server (SSMS)
 
 1. Mở **SSMS**, kết nối vào SQL Server bằng tài khoản có quyền tạo database (`Windows Authentication` hoặc `sa`).
@@ -66,14 +71,13 @@ Trước khi chạy dự án trên máy mới, cần cài đặt sẵn:
    PORT=3001
    PAYMENT_DEMO=true
    COOKIE_SECURE=false
-   LEGACY_PUBLIC_API=true
-   DEMO_SEED_PASSWORD=MatKhauWebDemo123
+   LEGACY_PUBLIC_API=false
+   DEMO_SEED_PASSWORD=Demo123@
    ```
    - `DB_NAME`: phải trùng tên database đã dựng ở Bước 1.
    - `DB_PASSWORD`: mật khẩu của login `btl2_app` ở Bước 2.
-   - `LEGACY_PUBLIC_API=true`: cần thiết khi chạy local cùng các màn hình Frontend hiện tại (chưa tích hợp đăng nhập QTV/CSRF).
-   - `DEMO_SEED_PASSWORD`: mật khẩu đăng nhập website cho các tài khoản mẫu (dài 8–72 byte UTF-8).
-3. Cài mật khẩu web cho dữ liệu mẫu (chỉ cần chạy 1 lần cho mỗi DB mới) và khởi động Backend:
+   - `DEMO_SEED_PASSWORD`: mật khẩu đăng nhập website cho các tài khoản mẫu, mặc định `Demo123@`.
+3. Cài mật khẩu web và voucher mẫu, rồi khởi động Backend:
    ```powershell
    npm run seed:demo-auth
    npm run dev
@@ -98,14 +102,39 @@ Trước khi chạy dự án trên máy mới, cần cài đặt sẵn:
 
 ### Đường dẫn trên trình duyệt
 - `http://localhost:5173/` — Thực đơn cà phê (Storefront)
+- `http://localhost:5173/profile` — Hồ sơ cá nhân
+- `http://localhost:5173/admin/counter` — Đặt món tại quán, chọn thẻ rung, phiên bản và topping
+- `http://localhost:5173/admin/orders` — Theo dõi, xử lý đơn và ghi nhận thu tiền tại quán
+- `http://localhost:5173/admin/products` — Quản lý sản phẩm và ảnh
 - `http://localhost:5173/admin/variants` — Quản lý phiên bản sản phẩm (CRUD 2A & lọc danh sách 3A)
-- `http://localhost:5173/admin/reports` — Báo cáo thống kê (bán chạy 2B, xếp hạng khách hàng 2C, số tiền còn phải hoàn 3B)
+- `http://localhost:5173/admin/reports` — Doanh thu, món bán chạy 2B và số tiền còn phải hoàn 3B
+
+Khi thêm hoặc sửa sản phẩm, chọn **Chọn ảnh từ máy** để tải JPG, PNG hoặc WebP.
+Tệp đã lưu nằm trong `backend/uploads/products/` theo mặc định. Có thể cấu hình thư mục khác
+bằng `PRODUCT_IMAGE_DIR`. Khi chuyển dự án sang máy khác, sao chép thư mục ảnh cùng CSDL.
 
 ### Tài khoản mẫu
-Chi tiết đầy đủ xem tại [backend/README.md](backend/README.md#tài-khoản-và-hồ-sơ-mẫu). Mật khẩu đăng nhập website là giá trị `DEMO_SEED_PASSWORD` bạn đã đặt trong `backend/.env`:
-- **Khách hàng:** `demo_nd001` đến `demo_nd008`
-- **Khách hàng & Quản trị viên:** `demo_nd009`
-- **Quản trị viên:** `demo_nd010` đến `demo_nd012` (`demo_nd013` bị khóa)
+**13 tài khoản demo** có mật khẩu mặc định `Demo123@` sau khi chạy `npm run seed:demo-auth`.
+
+| Tài khoản | Vai trò |
+|---|---|
+| `demo_nd001`, `demo_nd002`, `demo_nd003`, `demo_nd004`, `demo_nd005`, `demo_nd006`, `demo_nd007`, `demo_nd008` | Khách hàng |
+| `demo_nd009` | Khách hàng và quản trị viên |
+| `demo_nd010`, `demo_nd011`, `demo_nd012` | Quản trị viên |
+| `demo_nd013` | Tài khoản bị khóa để demo kiểm tra đăng nhập |
+
+Để thử cập nhật đơn theo thời gian thực, mở hai tab trong cùng trình duyệt và đăng nhập `demo_nd001` ở tab khách, `demo_nd010` ở tab quản trị. Danh sách đầy đủ có trong [hồ sơ mẫu](backend/README.md#tài-khoản-và-hồ-sơ-mẫu).
+
+### Voucher mẫu
+
+Voucher hiện ngay dưới banner. Ai cũng có thể xem và sao chép mã. Khi đặt đơn, hệ thống kiểm tra hiệu lực, phạm vi sản phẩm, giá trị đơn tối thiểu và số lượt dùng theo SC08–SC10 của BTL1.
+
+| Mã | Mức giảm | Đơn tối thiểu | Giảm tối đa |
+|---|---:|---:|---:|
+| `BAYCHAO10` | 10% | 40.000 đ | 20.000 đ |
+| `BAYCAFE12` | 12% | 60.000 đ | 30.000 đ |
+| `BAYHEN15` | 15% | 80.000 đ | 40.000 đ |
+| `BAYDEAL20` | 20% | 100.000 đ | 60.000 đ |
 
 ---
 

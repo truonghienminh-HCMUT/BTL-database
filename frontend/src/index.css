@@ -81,7 +81,7 @@
   --storefront-cart-badge: #e8c8a3;
   --storefront-display: "Lora", Georgia, "Times New Roman", serif;
   --storefront-body: "Nunito Sans", "Segoe UI", Arial, sans-serif;
-  --storefront-header-height: 5.35rem;
+  --storefront-header-height: 6.5rem;
 
   font-family: var(--storefront-body);
   line-height: 1.55;
@@ -95,7 +95,7 @@
 .storefront-masthead {
   display: grid;
   height: var(--storefront-header-height);
-  grid-template-columns: minmax(11rem, 1fr) minmax(12rem, 1.8fr) auto;
+  grid-template-columns: minmax(14rem, 1fr) minmax(12rem, 1.8fr) auto;
   align-items: center;
   gap: clamp(.8rem, 3vw, 2.5rem);
 }
@@ -386,7 +386,7 @@
 @media (max-width: 27rem) {
   .storefront-wordmark { line-height: 1.16; }
   .storefront-wordmark span { display: block; }
-  .storefront-brand-mark { width: 2.1rem; height: 2.1rem; }
+  .storefront-brand-mark { width: 2.5rem; height: 2.5rem; }
 }
 
 html,

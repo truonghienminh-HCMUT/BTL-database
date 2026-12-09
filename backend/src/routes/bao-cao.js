@@ -28,20 +28,6 @@ router.get('/thong-ke/ban-chay', batDongBo(async (req, res) => {
     })));
 }));
 
-router.get('/khach-hang/:MaKhachHang/xep-hang', batDongBo(async (req, res) => {
-    const ma = chuoi(req.params.MaKhachHang, 'MaKhachHang');
-    const nam = soNguyen(req.query.Nam, 'Nam', 2147483647, -2147483648);
-    const { recordset: [{ XepHang }] } = await (await db.request())
-        .input('MaKhachHang', sql.NVarChar(sql.MAX), ma)
-        .input('Nam', sql.Int, nam)
-        .query('SELECT dbo.fn_XepHangKhachHang(@MaKhachHang, @Nam) AS XepHang;');
-
-    if (XepHang.startsWith('LỖI:')) {
-        throw new ApiError(400, 54000, XepHang.slice('LỖI:'.length).trim());
-    }
-    res.json({ XepHang });
-}));
-
 router.get('/don-hang/:MaDonHang/so-tien-hoan', batDongBo(async (req, res) => {
     const ma = chuoi(req.params.MaDonHang, 'MaDonHang');
     const query = await db.request();

@@ -1,10 +1,20 @@
 const assert = require('node:assert/strict');
+const { randomBytes } = require('node:crypto');
 const { once } = require('node:events');
+const { mkdtemp, readFile, readdir, rmdir, unlink } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
 const { test } = require('node:test');
 
 test('API v1.3 trên SQL Server: phiên, đặt đơn, COD, trực tuyến và quản trị', {
     skip: process.env.BTL2_SQL_INTEGRATION !== 'true', timeout: 120000
 }, async t => {
+    const uploadDirectory = await mkdtemp(join(tmpdir(), 'btl2-product-images-'));
+    process.env.PRODUCT_IMAGE_DIR = uploadDirectory;
+    t.after(async () => {
+        for (const file of await readdir(uploadDirectory)) await unlink(join(uploadDirectory, file));
+        await rmdir(uploadDirectory);
+    });
     const app = require('../src/server');
     const db = require('../src/db');
     const { hashPassword } = require('../src/ban-hang/auth');
@@ -20,14 +30,19 @@ test('API v1.3 trên SQL Server: phiên, đặt đơn, COD, trực tuyến và q
         await (await db.pool()).close();
     });
     const root = 'http://127.0.0.1:' + server.address().port + '/api/ban-hang';
+    const cookies = new Map();
+    const cookieHeader = () => [...cookies.values()].join('; ');
     function client() {
-        let cookie, csrf;
+        const tab = randomBytes(16).toString('hex');
+        let csrf;
         const call = async (method, path, body, expected = 200) => {
-            const headers = { 'Content-Type': 'application/json' };
-            if (cookie) headers.Cookie = cookie;
+            const multipart = body instanceof FormData;
+            const headers = { Cookie: cookieHeader(), 'X-Session-Tab': tab };
+            if (!multipart) headers['Content-Type'] = 'application/json';
             if (csrf) headers['X-CSRF-Token'] = csrf;
-            const response = await fetch(root + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-            if (response.headers.get('set-cookie')) cookie = response.headers.get('set-cookie').split(';')[0];
+            const response = await fetch(root + path, { method, headers, body: multipart || body === undefined ? body : JSON.stringify(body) });
+            const cookie = response.headers.get('set-cookie')?.split(';')[0];
+            if (cookie) cookies.set(tab, cookie);
             const content = await response.text(), data = content ? JSON.parse(content) : null;
             if (data?.CsrfToken) csrf = data.CsrfToken;
             assert.ok([expected].flat().includes(response.status), method + ' ' + path + ' → ' + response.status + ' ' + content);
@@ -36,16 +51,58 @@ test('API v1.3 trên SQL Server: phiên, đặt đơn, COD, trực tuyến và q
         return { call, async login(name, status = 200) {
             await call('GET','/auth/csrf');
             return call('POST','/auth/dang-nhap',{ TenDangNhap: name, MatKhau: secret },status);
+        }, async stream() {
+            const response = await fetch(root + '/don-hang/su-kien?tab=' + tab, {
+                headers: { Cookie: cookieHeader() }, signal: AbortSignal.timeout(20000)
+            });
+            assert.equal(response.status, 200);
+            const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+            t.after(() => reader.cancel().catch(() => {}));
+            let buffer = '';
+            return { close: () => reader.cancel(), async next() {
+                for (;;) {
+                    const end = buffer.indexOf('\n\n');
+                    if (end === -1) {
+                        const part = await reader.read();
+                        assert.equal(part.done, false, 'SSE closed before the order update');
+                        buffer += part.value;
+                        continue;
+                    }
+                    const frame = buffer.slice(0, end);
+                    buffer = buffer.slice(end + 2);
+                    if (frame.startsWith('event: order\ndata: ')) return JSON.parse(frame.split('\ndata: ')[1]);
+                }
+            } };
         } };
     }
     const customer = client(), admin = client(), visitor = client();
-    await visitor.call('GET','/me',undefined,401);
-    await visitor.call('POST','/auth/dang-nhap',{ TenDangNhap:'demo_nd001',MatKhau:secret },403);
-    await visitor.login('demo_nd013',403);
+    const signedOut = await visitor.call('GET','/me',undefined,401);
+    assert.equal(signedOut.data.maLoi, 57003);
+    const badCsrf = await visitor.call('POST','/auth/dang-nhap',{ TenDangNhap:'demo_nd001',MatKhau:secret },403);
+    assert.equal(badCsrf.data.maLoi, 57015);
+    const locked = await visitor.login('demo_nd013',403);
+    assert.deepEqual(locked.data, { maLoi:57014,thongBao:'Tài khoản đã bị khóa.' });
+    for (const [TenDangNhap, MatKhau] of [['demo_nd001','sai'],['demo_nd001','Wrong123@!'],['demo_unknown',secret]]) {
+        const invalid = await visitor.call('POST','/auth/dang-nhap',{ TenDangNhap, MatKhau },401);
+        assert.deepEqual(invalid.data, { maLoi:57013,thongBao:'Tên đăng nhập hoặc mật khẩu không đúng.' });
+    }
+    const duplicate = await visitor.call('POST','/auth/dang-ky',{
+        TenDangNhap:'demo_nd001',MatKhau:secret,Ho:'Nguyễn',TenGoi:'An',SoDienThoai:'0900000001'
+    },409);
+    assert.equal(duplicate.data.thongBao, 'Tên đăng nhập này đã được sử dụng. Vui lòng chọn tên khác.');
+    const limited = client();
+    await limited.call('GET','/auth/csrf');
+    for (let i = 0; i < 10; i++) {
+        await limited.call('POST','/auth/dang-nhap',{ TenDangNhap:'demo_nd001',MatKhau:'sai' },401);
+    }
+    assert.equal((await limited.call('POST','/auth/dang-nhap',{
+        TenDangNhap:'demo_nd001',MatKhau:'sai'
+    },429)).data.maLoi, 57016);
     const shopper = (await customer.login('demo_nd001')).data;
     assert.ok(shopper.NguoiDung.VaiTro.includes('KhachHang'));
     assert.ok((await admin.login('demo_nd010')).data.NguoiDung.VaiTro.includes('QuanTriVien'));
-    await customer.call('GET','/admin/don-hang',undefined,403);
+    assert.equal((await customer.call('GET','/me')).data.MaNguoiDung, 'ND001');
+    assert.equal((await customer.call('GET','/admin/don-hang',undefined,403)).data.maLoi, 57004);
     await admin.call('GET','/admin/tai-khoan?TuKhoa=demo_nd001');
     await customer.call('PATCH','/me',{ TenGoi:'An thử' });
     const address = (await customer.call('POST','/dia-chi', {
@@ -54,6 +111,10 @@ test('API v1.3 trên SQL Server: phiên, đặt đơn, COD, trực tuyến và q
     },201)).data;
     const menu = (await visitor.call('GET','/thuc-don?MaDanhMuc=DM001&TuKhoa=Phin')).data;
     assert.ok(menu.DanhSach.some(m => m.PhienBan.some(p => p.MaPhienBan === 'PB001')));
+    const coffee = (await visitor.call('GET','/thuc-don?MaDanhMuc=DM001')).data.DanhSach;
+    assert.ok(coffee.some(item => item.MaDanhMuc === 'DM002'));
+    assert.ok(coffee.some(item => item.MaDanhMuc === 'DM003'));
+    assert.ok(coffee.every(item => ['DM001','DM002','DM003'].includes(item.MaDanhMuc)));
     await visitor.call('GET','/san-pham/SP001/danh-gia');
 
     const discount = { ChuoiMaSuDung:'API12',TenChuongTrinh:'Test',ThoiDiemBatDau:'2020-01-01T00:00:00+07:00',
@@ -82,11 +143,21 @@ test('API v1.3 trên SQL Server: phiên, đặt đơn, COD, trực tuyến và q
     };
     const update = (d, from, to, extra) => admin.call('POST','/admin/don-hang/' + d + '/trang-thai',
         { TrangThaiDuKien:from,TrangThaiSau:to,...extra });
+    const adminEvents = await admin.stream();
     const cod = await checkout('COD',true), d = cod.MaDonHang;
+    const createdEvent = await adminEvents.next();
+    assert.equal(createdEvent.MaDonHang, d);
+    assert.equal(createdEvent.Loai, 'TaoMoi');
+    await adminEvents.close();
     let detail = (await customer.call('GET','/don-hang/' + d)).data;
     assert.equal(detail.LichSu.length,1);
     assert.ok(detail.ChiTiet.some(line => line.STTDongMuaKem !== null));
+    const customerEvents = await customer.stream();
     await update(d,'Chờ xác nhận','Đã xác nhận');
+    const statusEvent = await customerEvents.next();
+    assert.equal(statusEvent.MaDonHang, d);
+    assert.equal(statusEvent.Loai, 'TrangThai');
+    await customerEvents.close();
     await update(d,'Đã xác nhận','Đang chuẩn bị');
     await admin.call('PUT','/admin/don-hang/' + d + '/giao-hang',{ MaDonVi:'DV001',MaVanDon:null });
     detail = (await admin.call('GET','/admin/don-hang/' + d)).data;
@@ -97,7 +168,12 @@ test('API v1.3 trên SQL Server: phiên, đặt đơn, COD, trực tuyến và q
     assert.equal(repeated.MaGiaoDich,advance.MaGiaoDich);
     await update(d,'Đang chuẩn bị','Đang giao');
     await update(d,'Đang giao','Hoàn tất',{ DaTraTienChoTaiXe:true });
-    await customer.call('POST','/don-hang/' + d + '/danh-gia',{ STTDong:detail.ChiTiet[0].STTDong,SoSao:5 },201);
+    const review = (await customer.call('POST','/don-hang/' + d + '/danh-gia',{ STTDong:detail.ChiTiet[0].STTDong,SoSao:5 },201)).data;
+    const reviewPath = '/san-pham/SP001/danh-gia?KichThuoc=100';
+    const myReview = (await customer.call('GET',reviewPath)).data.DanhSach.find(r => r.MaDanhGia === review.MaDanhGia);
+    const publicReview = (await visitor.call('GET',reviewPath)).data.DanhSach.find(r => r.MaDanhGia === review.MaDanhGia);
+    assert.equal(myReview.DonHangCuaBan, d);
+    assert.equal(publicReview.DonHangCuaBan, null);
 
     const online = await checkout('Trực tuyến',false), od = online.MaDonHang;
     const collect = async () => (await customer.call('POST','/don-hang/' + od + '/thanh-toan',undefined,201)).data;
@@ -114,21 +190,114 @@ test('API v1.3 trên SQL Server: phiên, đặt đơn, COD, trực tuyến và q
     assert.equal(refund.SoTien,online.TongTienPhaiTra);
     await confirm(refund,'Thành công');
 
+    const publicOffer = { ...discount, ChuoiMaSuDung:'PUBLIC10', GiaTriDonToiThieu:50000 };
+    const publicOfferId = (await admin.call('POST','/admin/ma-giam-gia',publicOffer,201)).data.MaDinhDanh;
+    const publicOffers = (await visitor.call('GET','/voucher')).data.DanhSach;
+    assert.equal(publicOffers.find(v => v.MaDinhDanh === publicOfferId).ChuoiMaSuDung, publicOffer.ChuoiMaSuDung);
+    const outsider = client();
+    await outsider.call('GET','/auth/csrf');
+    await outsider.call('POST','/auth/dang-ky',{
+        TenDangNhap:'counter_test_customer',MatKhau:secret,Ho:'Khách',TenGoi:'Thử',SoDienThoai:'0900000099'
+    },201);
+    const outsiderId = (await outsider.login('counter_test_customer')).data.NguoiDung.MaNguoiDung;
+    await outsider.call('GET','/me/hang',undefined,404);
+    const outsiderAddress = (await outsider.call('POST','/dia-chi',{
+        ...address, NhanDiaChi:'Địa chỉ thử', SDTNhanHang:'0900000099'
+    },201)).data;
+    const outsiderBasket = (await outsider.call('POST','/gio-hang/dong',{ MaPhienBan:'PB001',SoLuong:1 },201)).data;
+    const publicQuoteInput = {
+        MaGioHang:outsiderBasket.MaGioHang,MaDiaChi:outsiderAddress.MaDiaChi,
+        PhuongThucTT:'COD',ChuoiMaSuDung:publicOffer.ChuoiMaSuDung
+    };
+    await outsider.call('POST','/don-hang/tinh-truoc',publicQuoteInput,400);
+    await outsider.call('POST','/gio-hang/dong',{ MaPhienBan:'PB001',SoLuong:1 },201);
+    const publicQuote = (await outsider.call('POST','/don-hang/tinh-truoc',publicQuoteInput)).data;
+    assert.ok(publicQuote.SoTienGiamGia > 0);
+    const publicOrder = (await outsider.call('POST','/don-hang',{
+        MaGioHang:outsiderBasket.MaGioHang,MaXacNhanGia:publicQuote.MaXacNhanGia
+    },201)).data;
+    assert.equal((await outsider.call('GET','/don-hang/' + publicOrder.MaDonHang)).data.MaGiamGia, publicOfferId);
+
+    const counterPath = '/admin/don-hang/tai-quan';
+    const menuLines = [{ MaPhienBan:'PB001',SoLuong:2,Topping:[{ MaPhienBan:'PB014',SoLuong:2 }] }];
+    const makeCounterOrder = (MaKhachHang) => ({
+        MaYeuCau:'DH' + randomBytes(8).toString('hex').toUpperCase(),MaKhachHang,ViTriTaiQuan:'Bàn 05 / Thẻ rung 10',DanhSach:menuLines
+    });
+    const request = makeCounterOrder(outsiderId);
+    await customer.call('POST',counterPath,request,403);
+    const counter = (await admin.call('POST',counterPath,request,201)).data;
+    assert.equal((await admin.call('POST',counterPath,request)).data.MaDonHang, counter.MaDonHang);
+    const counterId = counter.MaDonHang;
+    assert.equal(counter.HinhThucNhan, 'Tại quán');
+    assert.equal(counter.PhiGiaoHang, 0);
+    const placedAtShop = (await outsider.call('GET','/don-hang/' + counterId)).data;
+    assert.equal(placedAtShop.ViTriTaiQuan, 'Bàn 05 / Thẻ rung 10');
+    const drinkLine = placedAtShop.ChiTiet.find(line => line.MaPhienBan === 'PB001');
+    const toppingLine = placedAtShop.ChiTiet.find(line => line.MaPhienBan === 'PB014');
+    assert.equal(toppingLine.STTDongMuaKem, drinkLine.STTDong);
+    assert.equal(counter.TongTienPhaiTra, drinkLine.ThanhTien + toppingLine.ThanhTien);
+    await customer.call('GET','/don-hang/' + counterId,undefined,404);
+    await update(counterId,'Chờ xác nhận','Đã xác nhận');
+    await update(counterId,'Đã xác nhận','Đang chuẩn bị');
+    await admin.call('POST','/admin/don-hang/' + counterId + '/trang-thai',{
+        TrangThaiDuKien:'Đang chuẩn bị',TrangThaiSau:'Hoàn tất'
+    },400);
+    await update(counterId,'Đang chuẩn bị','Hoàn tất',{ DaThuTienTaiQuan:true });
+    const counterPayments = (await admin.call('GET','/admin/don-hang/' + counterId + '/giao-dich')).data;
+    assert.equal(counterPayments.length, 1);
+    assert.equal(counterPayments[0].PhuongThuc, 'Tiền mặt');
+    assert.equal(counterPayments[0].SoTien, counter.TongTienPhaiTra);
+    assert.equal((await outsider.call('GET','/don-hang/' + counterId)).data.TrangThaiHienTai, 'Hoàn tất');
+    const walkIn = (await admin.call('POST',counterPath,makeCounterOrder(),201)).data;
+    await outsider.call('GET','/don-hang/' + walkIn.MaDonHang,undefined,404);
+
     const day = cod.ThoiDiemDat.slice(0,10), filter = '?TuNgay=' + day + '&DenNgay=' + day;
     const report = (await admin.call('GET','/admin/bao-cao/ban-hang' + filter)).data;
     assert.ok(report.DoanhThuTienMon >= cod.TienMonSauGiam);
     assert.ok(report.TongHoanTrucTuyenMoPhong >= online.TongTienPhaiTra);
+    assert.equal(report.TongTienMatTaiQuan, counter.TongTienPhaiTra);
     const breakdown = (await admin.call('GET','/admin/bao-cao/ban-hang/chi-tiet' + filter + '&ChiSo=DoanhThuTienMon')).data;
     assert.ok(breakdown.DanhSach.some(x => x.MaDonHang === d));
     const paymentBreakdown = (await admin.call('GET','/admin/bao-cao/ban-hang/chi-tiet' + filter + '&ChiSo=TongUngCODDaNhan')).data;
     assert.ok(paymentBreakdown.DanhSach.some(x => x.MaGiaoDich === advance.MaGiaoDich));
+    const cashBreakdown = (await admin.call('GET','/admin/bao-cao/ban-hang/chi-tiet' + filter + '&ChiSo=TongTienMatTaiQuan')).data;
+    assert.ok(cashBreakdown.DanhSach.some(x => x.MaDonHang === counterId));
     const category = { TenDanhMuc:'Danh mục API', MoTa:null, MaDanhMucCha:null };
     const dm = (await admin.call('POST','/admin/danh-muc',category,201)).data.MaDanhMuc;
     await admin.call('PUT','/admin/danh-muc/' + dm,{ ...category, MoTa:'Updated' });
     const product = { TenSanPham:'Món API', MoTa:null, MaDanhMuc:dm, LoaiSanPham:'Topping',
         TrangThaiKinhDoanh:'Đang kinh doanh', HinhAnh:[] };
-    const sp = (await admin.call('POST','/admin/san-pham',product,201)).data.MaSanPham;
-    await admin.call('PUT','/admin/san-pham/' + sp,product);
+    function withPhoto(data, bytes) {
+        const form = new FormData();
+        form.append('sanPham', JSON.stringify(data));
+        form.append('anh', new Blob([bytes], { type:'image/webp' }), 'photo.webp');
+        return form;
+    }
+    const photo = await readFile(join(__dirname, '../../frontend/src/assets/storefront/sp001.webp'));
+    const secondPhoto = await readFile(join(__dirname, '../../frontend/src/assets/storefront/sp002.webp'));
+    await customer.call('POST','/admin/san-pham',withPhoto(product,photo),403);
+    const invalidPhoto = await admin.call('POST','/admin/san-pham',withPhoto(product,'<svg/>'),400);
+    assert.match(invalidPhoto.data.thongBao, /JPG, PNG hoặc WebP/);
+    assert.deepEqual(await readdir(uploadDirectory), []);
+    const createdProduct = (await admin.call('POST','/admin/san-pham',withPhoto(product,photo),201)).data;
+    const sp = createdProduct.MaSanPham;
+    assert.equal(createdProduct.HinhAnh.length, 1);
+    const originalPhotoUrl = createdProduct.HinhAnh[0];
+    assert.match(originalPhotoUrl, /^\/api\/ban-hang\/anh-san-pham\/[a-f0-9]{64}\.webp$/);
+    const response = await fetch(new URL(originalPhotoUrl, root));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'image/webp');
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), photo);
+    const updated = (await admin.call('PUT','/admin/san-pham/' + sp,
+        withPhoto({ ...product, MoTa:'Updated', HinhAnh:[originalPhotoUrl] },secondPhoto))).data;
+    assert.equal(updated.HinhAnh.length, 2);
+    assert.ok(updated.HinhAnh.includes(originalPhotoUrl));
+    const publicProduct = (await visitor.call('GET','/san-pham/' + sp)).data;
+    assert.deepEqual(publicProduct.HinhAnh, updated.HinhAnh);
+    const edited = (await admin.call('PUT','/admin/san-pham/' + sp,{
+        ...product, HinhAnh:updated.HinhAnh
+    })).data;
+    assert.deepEqual(edited.HinhAnh, updated.HinhAnh);
     const ship = { TenDonVi:'Test giao',Email:null,TrangThai:'Hoạt động',SoDienThoai:['0900000002'] };
     const dv = (await admin.call('POST','/admin/don-vi-giao-hang',ship,201)).data.MaDonVi;
     await admin.call('PUT','/admin/don-vi-giao-hang/' + dv,{ ...ship,TrangThai:'Ngừng hoạt động' });
@@ -138,4 +307,5 @@ test('API v1.3 trên SQL Server: phiên, đặt đơn, COD, trực tuyến và q
     await admin.call('PATCH','/admin/tai-khoan/TK001/trang-thai',{ TrangThai:'Hoạt động' });
     await customer.login('demo_nd001');
     await customer.call('POST','/auth/dang-xuat',undefined,204);
+    await admin.call('GET','/me');
 });

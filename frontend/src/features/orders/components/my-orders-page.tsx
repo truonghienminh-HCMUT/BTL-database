@@ -13,6 +13,7 @@ import { formatDateTime, formatVnd } from '../../../lib/api-client';
 import { SqlApiError } from '../../../types/api';
 import type { TrangThaiDon } from '../../../types/cart-order.types';
 import { getMyOrders } from '../api/orders-api';
+import { useOrderEvents } from '../hooks/use-order-events';
 
 const ORDER_STATUSES: ('' | TrangThaiDon)[] = [
   '',
@@ -31,6 +32,8 @@ export function MyOrdersPage() {
   const [trang, setTrang] = React.useState(1);
   const kichThuoc = 10;
 
+  useOrderEvents({ scope: 'customer' });
+
   const ordersQuery = useQuery({
     queryKey: ['my-orders', status, tuNgay, denNgay, trang],
     queryFn: () =>
@@ -41,6 +44,7 @@ export function MyOrdersPage() {
         Trang: trang,
         KichThuoc: kichThuoc,
       }),
+    refetchOnWindowFocus: true,
   });
 
   const apiError =
@@ -154,7 +158,7 @@ export function MyOrdersPage() {
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3">
                   <div className="space-y-0.5">
-                    <p className="text-xs text-[var(--text-secondary)]">{order.PhuongThucTT === 'COD' ? 'Tiền mặt khi nhận hàng' : order.PhuongThucTT}</p>
+                    <p className="text-xs text-[var(--text-secondary)]">{order.HinhThucNhan} · {order.PhuongThucTT === 'COD' ? 'Tiền mặt khi nhận hàng' : order.PhuongThucTT}</p>
                     <p className="font-bold tabular-nums text-[var(--accent-primary)]">{formatVnd(order.TongTienPhaiTra)}</p>
                   </div>
                   <Button asChild variant="outline" className="rounded-full">

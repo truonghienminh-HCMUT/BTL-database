@@ -7,14 +7,8 @@ import type {
 import type {
   BestSellerItem,
   BestSellersParams,
-  CustomerRankResponse,
-  KhachHang,
   RefundCheckResponse,
 } from '../../../types/report.types';
-
-export function getCustomers(): Promise<KhachHang[]> {
-  return api.get('/khach-hang');
-}
 
 export function getBestSellers(
   params: BestSellersParams,
@@ -29,15 +23,6 @@ export function getBestSellers(
   }
 
   return api.get('/thong-ke/ban-chay', { params: query });
-}
-
-export function getCustomerRank(
-  maKhachHang: string,
-  nam: number,
-): Promise<CustomerRankResponse> {
-  return api.get(`/khach-hang/${encodeURIComponent(maKhachHang)}/xep-hang`, {
-    params: { Nam: nam },
-  });
 }
 
 export function getOrderRefund(

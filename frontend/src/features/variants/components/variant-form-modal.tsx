@@ -135,7 +135,7 @@ export function VariantFormModal({
     }
 
     const parsedPrice = Number(giaBanHienTai);
-    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+    if (!Number.isSafeInteger(parsedPrice) || parsedPrice <= 0) {
       setValidationError('Giá bán hiện tại phải là số nguyên dương.');
       return;
     }
@@ -246,7 +246,7 @@ export function VariantFormModal({
                 id="variant-gia-ban"
                 type="number"
                 min={1}
-                step={1000}
+                step={1}
                 value={giaBanHienTai}
                 onChange={(e) => setGiaBanHienTai(e.target.value)}
                 placeholder="45000"

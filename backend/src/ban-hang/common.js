@@ -7,8 +7,8 @@ const messages = {
     57000: 'Dữ liệu yêu cầu không hợp lệ.',
     57001: 'Mã giảm giá không hợp lệ hoặc đã hết lượt.',
     57002: 'Topping kèm phải đúng loại và đúng tỷ lệ.',
-    57003: 'Vui lòng đăng nhập hoặc kiểm tra thông tin đăng nhập.',
-    57004: 'Phiên hoặc quyền truy cập không hợp lệ.',
+    57003: 'Vui lòng đăng nhập để tiếp tục.',
+    57004: 'Bạn không có quyền thực hiện thao tác này.',
     57005: 'Không tìm thấy dữ liệu.',
     57006: 'Giỏ hoặc báo giá đã thay đổi. Vui lòng tính lại.',
     57007: 'Thao tác không phù hợp với trạng thái hiện tại.',
@@ -16,9 +16,13 @@ const messages = {
     57009: 'Dữ liệu đang được tham chiếu hoặc không thể thay đổi.',
     57010: 'Dịch vụ chưa sẵn sàng.',
     57011: 'Demo chỉ giao tại TP. Hồ Chí Minh.',
-    57012: 'Đơn không có tiền món cần ứng. Vui lòng chọn Trực tuyến.'
+    57012: 'Đơn không có tiền món cần ứng. Vui lòng chọn Trực tuyến.',
+    57013: 'Tên đăng nhập hoặc mật khẩu không đúng.',
+    57014: 'Tài khoản đã bị khóa.',
+    57015: 'Phiên xác thực biểu mẫu không hợp lệ. Vui lòng thử lại.',
+    57016: 'Bạn đã thử đăng nhập quá nhiều lần.'
 };
-const statuses = [400, 400, 400, 401, 403, 404, 409, 409, 409, 409, 503, 400, 400];
+const statuses = [400, 400, 400, 401, 403, 404, 409, 409, 409, 409, 503, 400, 400, 401, 403, 403, 429];
 function fail(code, message = messages[code]) { throw new ApiError(statuses[code - 57000], code, message); }
 function route(handler) {
     return batDongBo(async (req, res) => {

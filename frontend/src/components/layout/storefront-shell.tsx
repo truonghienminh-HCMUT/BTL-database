@@ -17,6 +17,7 @@ import { useAuth } from '../../features/auth/auth-context';
 import { getCart } from '../../features/cart/api/cart-api';
 import { cn } from '../../lib/utils';
 import { Button } from '../ui/button';
+import { BrandMark } from './brand-mark';
 
 interface StorefrontShellProps {
   children: React.ReactNode;
@@ -59,11 +60,9 @@ export function StorefrontShell({ children, home = false }: StorefrontShellProps
     <div className="storefront-theme flex min-h-screen flex-col bg-[var(--bg-surface)] text-[var(--text-primary)]">
       <header className="sticky top-0 z-40 border-b border-[var(--border-subtle)] bg-[var(--bg-card)]">
         <div className="storefront-masthead mx-auto max-w-[94rem] px-4 sm:px-6 lg:px-8">
-          <Link to="/" aria-label="Anh Bảy Coffee, trang chủ" className="flex w-fit items-center gap-2 text-[var(--storefront-espresso)] sm:gap-3">
-            <span className="storefront-brand-mark grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--bg-muted)] text-[var(--accent-primary)] sm:size-12">
-              <Coffee className="size-[18px]" aria-hidden="true" />
-            </span>
-            <span className="storefront-wordmark font-[family-name:var(--storefront-display)] text-lg font-bold tracking-tight sm:text-2xl">
+          <Link to="/" aria-label="Anh Bảy Coffee, trang chủ" className="flex w-fit min-w-0 items-center gap-2 text-[var(--storefront-espresso)] sm:gap-3">
+            <BrandMark className="storefront-brand-mark size-12 min-[54rem]:size-22 xl:size-24" />
+            <span className="storefront-wordmark min-w-0 font-[family-name:var(--storefront-display)] text-lg font-bold tracking-tight sm:text-2xl">
               Anh Bảy <span>Coffee</span>
             </span>
           </Link>

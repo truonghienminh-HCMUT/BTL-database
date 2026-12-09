@@ -17,6 +17,7 @@ import {
   startMyOrderPayment,
   submitOrderReview,
 } from '../api/orders-api';
+import { useOrderEvents } from '../hooks/use-order-events';
 
 export function MyOrderDetailPage() {
   const { maDonHang = '' } = useParams();
@@ -31,18 +32,27 @@ export function MyOrderDetailPage() {
     Record<number, string>
   >({});
 
+  useOrderEvents({
+    scope: 'customer',
+    maDonHang,
+    enabled: Boolean(maDonHang),
+  });
+
   const orderQuery = useQuery({
     queryKey: ['my-order-detail', maDonHang],
     queryFn: () => getMyOrderDetail(maDonHang),
     enabled: Boolean(maDonHang),
+    refetchOnWindowFocus: true,
   });
 
   const order = orderQuery.data;
+  const atShop = order?.HinhThucNhan === 'Tại quán';
 
   const paymentQuery = useQuery({
     queryKey: ['my-order-payment', maDonHang],
     queryFn: () => getMyOrderPayment(maDonHang),
     enabled: Boolean(maDonHang && order?.PhuongThucTT === 'Trực tuyến'),
+    refetchOnWindowFocus: true,
   });
 
   const refetchAll = React.useCallback(() => {
@@ -144,7 +154,7 @@ export function MyOrderDetailPage() {
         back={{ to: '/orders', label: 'Đơn hàng của tôi' }}
         description={<>
           <strong>Mã đơn {order.MaDonHang}</strong><br />
-          Đặt lúc {formatDateTime(order.ThoiDiemDat)} — Phương thức: {order.PhuongThucTT}
+          Đặt lúc {formatDateTime(order.ThoiDiemDat)} · {order.HinhThucNhan} · {order.PhuongThucTT}
         </>}
         action={(
           <div className="flex flex-wrap items-center gap-2">
@@ -381,13 +391,16 @@ export function MyOrderDetailPage() {
 
         <aside className="space-y-4">
           <div className="storefront-panel space-y-2 text-sm">
-            <h2 className="text-base font-semibold">Thông tin nhận hàng</h2>
+            <h2 className="text-base font-semibold">{atShop ? 'Thông tin tại quán' : 'Thông tin nhận hàng'}</h2>
             <p className="font-medium">{order.TenNguoiNhan}</p>
             <p className="text-[var(--text-secondary)]">{order.SDTNguoiNhan}</p>
-            <p className="text-[var(--text-secondary)]">
-              {order.SoNhaViTriNhan} {order.DuongNhan}, {order.PhuongXaNhan},{' '}
-              {order.TinhThanhPhoNhan}
-            </p>
+            {atShop ? (
+              order.ViTriTaiQuan && <p>{order.ViTriTaiQuan}</p>
+            ) : (
+              <p className="text-[var(--text-secondary)]">
+                {order.SoNhaViTriNhan} {order.DuongNhan}, {order.PhuongXaNhan}, {order.TinhThanhPhoNhan}
+              </p>
+            )}
             {order.GhiChuChung && (
               <p className="pt-1 text-xs text-[var(--text-secondary)]">
                 Ghi chú: {order.GhiChuChung}

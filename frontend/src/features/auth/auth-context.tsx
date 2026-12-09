@@ -64,6 +64,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       queryClient.clear();
       navigate(`/login?redirect=${encodeURIComponent(currentPath)}`, {
         replace: true,
+        state: { sessionExpired: true },
       });
     });
     return () => {

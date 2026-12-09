@@ -18,19 +18,11 @@ export function RegisterPage() {
   const [soDienThoai, setSoDienThoai] = React.useState('');
   const [email, setEmail] = React.useState('');
   const [isSubmitting, setIsSubmitting] = React.useState(false);
-  const [error, setError] = React.useState<{
-    message: string;
-    code?: number | string;
-  } | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-
-    if (matKhau.length < 8) {
-      setError({ message: 'Mật khẩu phải có tối thiểu 8 ký tự.' });
-      return;
-    }
 
     setIsSubmitting(true);
     try {
@@ -50,13 +42,7 @@ export function RegisterPage() {
         },
       });
     } catch (err) {
-      if (err instanceof SqlApiError) {
-        setError({ message: err.message, code: err.code });
-      } else if (err instanceof Error) {
-        setError({ message: err.message });
-      } else {
-        setError({ message: 'Đăng ký thất bại.' });
-      }
+      setError(err instanceof SqlApiError ? err.message : 'Không thể đăng ký lúc này. Vui lòng thử lại.');
     } finally {
       setIsSubmitting(false);
     }
@@ -65,8 +51,8 @@ export function RegisterPage() {
   return (
     <StorefrontAuthLayout title="Tạo tài khoản" description="Lưu địa chỉ nhận hàng và theo dõi đơn đặt món.">
       <div>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <ErrorBanner message={error?.message} code={error?.code} />
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
+          <ErrorBanner message={error} />
 
           <div className="space-y-1">
             <label htmlFor="reg-username" className="text-xs font-medium text-[var(--text-secondary)]">
@@ -83,7 +69,7 @@ export function RegisterPage() {
 
           <div className="space-y-1">
             <label htmlFor="reg-password" className="text-xs font-medium text-[var(--text-secondary)]">
-              Mật khẩu (tối thiểu 8 ký tự)
+              Mật khẩu
             </label>
             <Input
               id="reg-password"
@@ -91,7 +77,6 @@ export function RegisterPage() {
               autoComplete="new-password"
               value={matKhau}
               onChange={(e) => setMatKhau(e.target.value)}
-              minLength={8}
               required
             />
           </div>

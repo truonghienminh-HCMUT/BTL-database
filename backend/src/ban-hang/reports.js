@@ -12,7 +12,7 @@ const orderMetrics = {
 };
 const paymentMetrics = {
     TongUngCODDaNhan: ['COD','Thu tiền'], TongThuTrucTuyenMoPhong: ['Trực tuyến','Thu tiền'],
-    TongHoanTrucTuyenMoPhong: ['Trực tuyến','Hoàn tiền']
+    TongHoanTrucTuyenMoPhong: ['Trực tuyến','Hoàn tiền'], TongTienMatTaiQuan: ['Tiền mặt','Thu tiền']
 };
 const orderSource = `FROM dbo.DON_HANG d JOIN dbo.LICH_SU_TRANG_THAI h ON h.MaDonHang=d.MaDonHang
   AND h.TrangThaiSau=d.TrangThaiHienTai
@@ -33,7 +33,8 @@ router.get('/admin/bao-cao/ban-hang', admin, route(async (req, res) => {
       ${orderSource} AND h.TrangThaiSau IN (N'Hoàn tất',N'Đã hủy');
       SELECT COALESCE(SUM(CASE WHEN PhuongThuc=N'COD' AND LoaiGiaoDich=N'Thu tiền' THEN SoTien END),0) TongUngCODDaNhan,
       COALESCE(SUM(CASE WHEN PhuongThuc=N'Trực tuyến' AND LoaiGiaoDich=N'Thu tiền' THEN SoTien END),0) TongThuTrucTuyenMoPhong,
-      COALESCE(SUM(CASE WHEN PhuongThuc=N'Trực tuyến' AND LoaiGiaoDich=N'Hoàn tiền' THEN SoTien END),0) TongHoanTrucTuyenMoPhong
+      COALESCE(SUM(CASE WHEN PhuongThuc=N'Trực tuyến' AND LoaiGiaoDich=N'Hoàn tiền' THEN SoTien END),0) TongHoanTrucTuyenMoPhong,
+      COALESCE(SUM(CASE WHEN PhuongThuc=N'Tiền mặt' AND LoaiGiaoDich=N'Thu tiền' THEN SoTien END),0) TongTienMatTaiQuan
       ${paymentSource};`, dates(req)));
     res.json({ ...results.recordsets[0][0], ...results.recordsets[1][0] });
 }));
@@ -44,7 +45,7 @@ router.get('/admin/bao-cao/ban-hang/chi-tiet', admin, route(async (req, res) => 
     const filter = byOrder ? orderSource + ' AND h.TrangThaiSau=@st' : paymentSource + ' AND PhuongThuc=@method AND LoaiGiaoDich=@kind';
     const params = byOrder ? { st:orderMetrics[ChiSo] } : { method:paymentMetrics[ChiSo][0], kind:paymentMetrics[ChiSo][1] };
     const projection = byOrder
-        ? summaryFields.replace(/\b(MaDonHang|ThoiDiemDat|TrangThaiHienTai|PhuongThucTT|TongTienHang|SoTienGiamGia|PhiGiaoHang|TongTienPhaiTra)\b/g,'d.$1') + ',h.ThoiDiemThayDoi AS ThoiDiem'
+        ? summaryFields.replace(/\b(MaDonHang|ThoiDiemDat|TrangThaiHienTai|HinhThucNhan|PhuongThucTT|TongTienHang|SoTienGiamGia|PhiGiaoHang|TongTienPhaiTra)\b/g,'d.$1') + ',h.ThoiDiemThayDoi AS ThoiDiem'
         : txFields + ',ThoiDiemHoanTat AS ThoiDiem';
     const result = page(await transaction(tx => query(tx, `SELECT COUNT(*) Total ${filter};
         SELECT ${projection} ${filter} ORDER BY ThoiDiem DESC,${byOrder ? 'd.MaDonHang' : 'MaGiaoDich'} DESC ${offset}`,
