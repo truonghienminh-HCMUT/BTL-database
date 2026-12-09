@@ -19,6 +19,7 @@ import { formatDateTime, formatVnd, getErrorMessage } from '../../../lib/api-cli
 import { SqlApiError } from '../../../types/api';
 import type { TrangThaiDon } from '../../../types/cart-order.types';
 import { getAdminShipping } from '../../admin-catalog/api/admin-catalog-api';
+import { useOrderEvents } from '../../orders/hooks/use-order-events';
 import {
   assignAdminOrderShipping,
   changeAdminOrderStatus,
@@ -43,16 +44,24 @@ export function AdminOrderDetailPage() {
   const [showCompleteForm, setShowCompleteForm] = React.useState(false);
   const [daTraTienChoTaiXe, setDaTraTienChoTaiXe] = React.useState(false);
 
+  useOrderEvents({
+    scope: 'admin',
+    maDonHang,
+    enabled: Boolean(maDonHang),
+  });
+
   const orderQuery = useQuery({
     queryKey: ['admin-order-detail', maDonHang],
     queryFn: () => getAdminOrderDetail(maDonHang),
     enabled: Boolean(maDonHang),
+    refetchOnWindowFocus: true,
   });
 
   const txQuery = useQuery({
     queryKey: ['admin-order-tx', maDonHang],
     queryFn: () => getAdminOrderTransactions(maDonHang),
     enabled: Boolean(maDonHang),
+    refetchOnWindowFocus: true,
   });
 
   const shippingQuery = useQuery({

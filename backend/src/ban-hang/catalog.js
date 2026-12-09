@@ -50,7 +50,7 @@ router.get('/thuc-don', route(async (req, res) => {
         const items = await list(tx, p, productFields, productFrom,
             `s.TrangThaiKinhDoanh=N'Đang kinh doanh' AND (@dm IS NULL OR s.MaDanhMuc IN (SELECT MaDanhMuc FROM subtree))
              AND (@type IS NULL OR @type=CASE WHEN t.MaSanPham IS NULL THEN N'Đồ uống' ELSE N'Topping' END)
-             AND (CHARINDEX(@kw,s.TenSanPham)>0 OR EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM b
+             AND (@kw = N'' OR CHARINDEX(@kw,s.TenSanPham)>0 OR EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM b
                 WHERE b.MaSanPham=s.MaSanPham AND CHARINDEX(@kw,b.TenPhienBan)>0))`,
             's.TenSanPham,s.MaSanPham', { dm, kw, type }, `;WITH subtree AS
                 (SELECT MaDanhMuc FROM dbo.DANH_MUC WHERE MaDanhMuc=@dm UNION ALL

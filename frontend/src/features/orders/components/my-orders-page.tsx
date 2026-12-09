@@ -18,6 +18,7 @@ import { formatDateTime, formatVnd } from '../../../lib/api-client';
 import { SqlApiError } from '../../../types/api';
 import type { TrangThaiDon } from '../../../types/cart-order.types';
 import { getMyOrders } from '../api/orders-api';
+import { useOrderEvents } from '../hooks/use-order-events';
 
 const ORDER_STATUSES: ('' | TrangThaiDon)[] = [
   '',
@@ -36,6 +37,8 @@ export function MyOrdersPage() {
   const [trang, setTrang] = React.useState(1);
   const kichThuoc = 10;
 
+  useOrderEvents({ scope: 'customer' });
+
   const ordersQuery = useQuery({
     queryKey: ['my-orders', status, tuNgay, denNgay, trang],
     queryFn: () =>
@@ -46,6 +49,7 @@ export function MyOrdersPage() {
         Trang: trang,
         KichThuoc: kichThuoc,
       }),
+    refetchOnWindowFocus: true,
   });
 
   const apiError =

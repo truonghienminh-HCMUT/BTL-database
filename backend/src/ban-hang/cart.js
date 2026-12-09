@@ -3,6 +3,7 @@ const { createHmac, createHash, timingSafeEqual } = require('node:crypto');
 const { guard } = require('./auth');
 const { fail, route, str, integer, oneOf, token, id, time, now, query, row, rows, transaction } = require('./common');
 
+const { emitOrderEvent } = require('./order-events');
 const router = express.Router();
 const quoteKey = token();
 const methods = ['COD', 'Trực tuyến'];
@@ -198,6 +199,9 @@ router.post('/don-hang', guard('KhachHang'), route(async (req, res) => {
         if (rec.TongTienPhaiTra !== q.money.TongTienPhaiTra) fail(57006);
         return { status: 201, order: summary(rec) };
     });
+    if (result.status === 201) {
+        emitOrderEvent({ MaDonHang: result.order.MaDonHang, MaKhachHang: u, Loai: 'TaoMoi' });
+    }
     res.status(result.status).json(result.order);
 }));
 module.exports = { router, summaryFields, summary };
