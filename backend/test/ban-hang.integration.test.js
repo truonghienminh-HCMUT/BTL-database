@@ -15,7 +15,7 @@ test('API v1.3 trên SQL Server: phiên, đặt đơn, COD, trực tuyến và q
         for (const file of await readdir(uploadDirectory)) await unlink(join(uploadDirectory, file));
         await rmdir(uploadDirectory);
     });
-    const app = require('../src/server');
+    const app = require('../src/server').createApp({ legacyPublic: false });
     const db = require('../src/db');
     const { hashPassword } = require('../src/ban-hang/auth');
     const { query } = require('../src/ban-hang/common');
@@ -35,12 +35,12 @@ test('API v1.3 trên SQL Server: phiên, đặt đơn, COD, trực tuyến và q
     function client() {
         const tab = randomBytes(16).toString('hex');
         let csrf;
-        const call = async (method, path, body, expected = 200) => {
+        const call = async (method, path, body, expected = 200, base = root) => {
             const multipart = body instanceof FormData;
             const headers = { Cookie: cookieHeader(), 'X-Session-Tab': tab };
             if (!multipart) headers['Content-Type'] = 'application/json';
             if (csrf) headers['X-CSRF-Token'] = csrf;
-            const response = await fetch(root + path, { method, headers, body: multipart || body === undefined ? body : JSON.stringify(body) });
+            const response = await fetch(base + path, { method, headers, body: multipart || body === undefined ? body : JSON.stringify(body) });
             const cookie = response.headers.get('set-cookie')?.split(';')[0];
             if (cookie) cookies.set(tab, cookie);
             const content = await response.text(), data = content ? JSON.parse(content) : null;
@@ -417,6 +417,14 @@ test('API v1.3 trên SQL Server: phiên, đặt đơn, COD, trực tuyến và q
     await admin.call('DELETE', '/admin/san-pham/' + sp, undefined, 204);
     await admin.call('PUT', '/admin/san-pham/' + sp, { ...product, HinhAnh: updated.HinhAnh });
     await visitor.call('GET', '/san-pham/' + sp);
+
+    const legacyApi = root.replace(/\/ban-hang$/, '');
+    await customer.call('DELETE', '/phien-ban/PB001', { XacNhan: 'Phin sữa đá' }, 403, legacyApi);
+    await admin.call('DELETE', '/phien-ban/PB001', { XacNhan: 'Phin sữa đá' }, 204, legacyApi);
+    const variantsAfterDelete = (await admin.call('GET', '/phien-ban', undefined, 200, legacyApi)).data;
+    assert.ok(!variantsAfterDelete.some(variant => variant.MaPhienBan === 'PB001'));
+    const orderAfterVariantDelete = (await outsider.call('GET', '/don-hang/' + counterId)).data;
+    assert.deepEqual(orderAfterVariantDelete.ChiTiet.find(line => line.MaPhienBan === 'PB001'), drinkLine);
     const ship = { TenDonVi:'Test giao',Email:null,TrangThai:'Hoạt động',SoDienThoai:['0900000002'] };
     const dv = (await admin.call('POST','/admin/don-vi-giao-hang',ship,201)).data.MaDonVi;
     await admin.call('PUT','/admin/don-vi-giao-hang/' + dv,{ ...ship,TrangThai:'Ngừng hoạt động' });

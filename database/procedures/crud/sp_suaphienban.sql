@@ -26,7 +26,7 @@ BEGIN
         IF NULLIF(@MaPhienBan,N'') IS NULL OR DATALENGTH(@MaPhienBan)>40
             THROW 52001, N'Mã phiên bản phải có từ 1 đến 20 ký tự.', 1;
         SELECT @SanPhamCu = MaSanPham FROM dbo.PHIEN_BAN_SAN_PHAM WITH (UPDLOCK,HOLDLOCK)
-        WHERE MaPhienBan = @MaPhienBan;
+        WHERE MaPhienBan = @MaPhienBan AND DaXoa=0;
         IF @SanPhamCu IS NULL
             THROW 52003, N'Không tìm thấy phiên bản.', 1;
         DECLARE @KinhDoanh nvarchar(20), @DoUong bit = 0, @Topping bit = 0;
@@ -69,7 +69,7 @@ BEGIN
                 THROW 52014,@Loi,1;
             END;
             IF NOT EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM WITH (UPDLOCK,HOLDLOCK)
-                           WHERE MaSanPham=@SanPhamCu AND MaPhienBan<>@MaPhienBan)
+                           WHERE MaSanPham=@SanPhamCu AND MaPhienBan<>@MaPhienBan AND DaXoa=0)
                 THROW 52015, N'Sản phẩm phải giữ ít nhất một phiên bản.', 1;
         END;
         UPDATE dbo.PHIEN_BAN_SAN_PHAM SET MaSanPham=@MaSanPham, TenPhienBan=@TenPhienBan,

@@ -85,6 +85,27 @@ test('CRUD ghi đúng ba SP và giữ nguyên thông báo lỗi nghiệp vụ', 
     assert.deepEqual(await rejected.json(), { maLoi: 52015, thongBao: 'Phiên bản cuối.' });
 });
 
+test('Xác nhận bằng tên sản phẩm mới cho phép thủ tục xóa mềm', async t => {
+    let deleteCalls = 0;
+    giaLapSql(t, (name, params) => {
+        assert.equal(params.MaPhienBan, 'PB001');
+        if (name.startsWith('SELECT')) return { recordset: [{ TenSanPham: 'Phin sữa đá' }] };
+        assert.equal(name, 'dbo.sp_XoaPhienBan');
+        assert.equal(params.XoaMem, true);
+        deleteCalls += 1;
+        return {};
+    });
+    const remove = (name) => fetch(`${baseUrl}/phien-ban/PB001`, {
+        method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ XacNhan: name })
+    });
+    const wrongName = await remove('Sai tên');
+    assert.equal(wrongName.status, 400);
+    assert.match((await wrongName.json()).thongBao, /Tên xác nhận không khớp/);
+    assert.equal(deleteCalls, 0);
+    assert.equal((await remove('Phin sữa đá'.normalize('NFD'))).status, 204);
+    assert.equal(deleteCalls, 1);
+});
+
 test('Báo cáo giữ mặc định SQL, đọc giá trị hàm và trả lỗi khi hàm hoàn tiền chưa có', async t => {
     giaLapSql(t, (name, params) => {
         if (name === 'dbo.sp_ThongKeBanChay') {

@@ -41,21 +41,6 @@ const INITIAL_FILTERS: VariantFilterParams = {
   Chieu: 'ASC',
 };
 
-function removeVietnameseTones(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .toLowerCase();
-}
-
-function getDeleteCommand(tenSanPham: string): string {
-  return `sudo dellete ${removeVietnameseTones(tenSanPham)}`;
-}
-
 function getStatusVariant(
   status: PhienBanItem['TrangThaiKhaDung'],
 ): 'default' | 'secondary' | 'destructive' {
@@ -105,6 +90,8 @@ export function VariantListPage() {
         queryClient.invalidateQueries({ queryKey: ['variants'] }),
         queryClient.invalidateQueries({ queryKey: ['public-menu'] }),
         queryClient.invalidateQueries({ queryKey: ['public-product'] }),
+        queryClient.invalidateQueries({ queryKey: ['counter-menu'] }),
+        queryClient.invalidateQueries({ queryKey: ['cart'] }),
       ]);
     },
   });
@@ -345,15 +332,14 @@ export function VariantListPage() {
             <DialogTitle>Xác nhận xóa phiên bản</DialogTitle>
           </DialogHeader>
           {deletingVariant && (() => {
-            const expectedCommand = getDeleteCommand(deletingVariant.TenSanPham);
-            const commandMatched =
-              deleteConfirmText.trim().replace(/\s+/g, ' ').toLowerCase() === expectedCommand;
+            const nameMatched =
+              deleteConfirmText.trim().normalize('NFC') === deletingVariant.TenSanPham.trim().normalize('NFC');
             return (
               <form
                 className="space-y-4"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (!commandMatched || deleteMutation.isPending) return;
+                  if (!nameMatched || deleteMutation.isPending) return;
                   deleteMutation.mutate({
                     maPhienBan: deletingVariant.MaPhienBan,
                     xacNhan: deleteConfirmText.trim(),
@@ -365,19 +351,21 @@ export function VariantListPage() {
                   <span className="font-mono">{deletingVariant.MaPhienBan}</span>) của món{' '}
                   <strong>“{deletingVariant.TenSanPham}”</strong>.
                 </p>
+                {!deletingVariant.CoTheXoa && (
+                  <p className="text-sm text-[var(--text-secondary)]">
+                    Phiên bản đã dùng trong đơn hoặc giỏ sẽ được ẩn và bỏ khỏi các giỏ đang hoạt động.
+                  </p>
+                )}
                 <div className="space-y-1.5 text-sm">
-                  <label htmlFor="variant-delete-command" className="block text-[var(--text-secondary)]">
-                    Nhập chính xác lệnh sau để xác nhận:
+                  <label htmlFor="variant-delete-name" className="block text-[var(--text-secondary)]">
+                    Nhập lại tên sản phẩm để xác nhận.
                   </label>
-                  <code className="block rounded-md border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-3 py-2 font-mono text-xs select-all">
-                    {expectedCommand}
-                  </code>
                   <Input
-                    id="variant-delete-command"
+                    id="variant-delete-name"
                     autoComplete="off"
                     value={deleteConfirmText}
                     disabled={deleteMutation.isPending}
-                    placeholder={expectedCommand}
+                    placeholder={deletingVariant.TenSanPham}
                     onChange={(event) => setDeleteConfirmText(event.target.value)}
                   />
                 </div>
@@ -401,7 +389,7 @@ export function VariantListPage() {
                   <Button
                     type="submit"
                     variant="destructive"
-                    disabled={!commandMatched || deleteMutation.isPending}
+                    disabled={!nameMatched || deleteMutation.isPending}
                   >
                     {deleteMutation.isPending ? 'Đang xóa...' : 'Xóa phiên bản'}
                   </Button>

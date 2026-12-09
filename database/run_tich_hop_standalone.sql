@@ -166,6 +166,7 @@ CREATE TABLE dbo.PHIEN_BAN_SAN_PHAM (
     DungTichMl DECIMAL(9,2) NULL,
     KhoiLuongG DECIMAL(9,2) NULL,
     MaSanPham NVARCHAR(20) NOT NULL,
+    DaXoa BIT NOT NULL CONSTRAINT DF_PHIEN_BAN_SAN_PHAM_DaXoa DEFAULT (0),
     CONSTRAINT PK_PHIEN_BAN_SAN_PHAM PRIMARY KEY (MaPhienBan),
     CONSTRAINT UQ_PHIEN_BAN_SAN_PHAM_SanPham_Ten UNIQUE (MaSanPham, TenPhienBan),
     CONSTRAINT FK_PHIEN_BAN_SAN_PHAM_SAN_PHAM FOREIGN KEY (MaSanPham)
@@ -1688,7 +1689,7 @@ BEGIN
         IF NULLIF(@MaPhienBan,N'') IS NULL OR DATALENGTH(@MaPhienBan)>40
             THROW 52001, N'Mã phiên bản phải có từ 1 đến 20 ký tự.', 1;
         SELECT @SanPhamCu = MaSanPham FROM dbo.PHIEN_BAN_SAN_PHAM WITH (UPDLOCK,HOLDLOCK)
-        WHERE MaPhienBan = @MaPhienBan;
+        WHERE MaPhienBan = @MaPhienBan AND DaXoa=0;
         IF @SanPhamCu IS NULL
             THROW 52003, N'Không tìm thấy phiên bản.', 1;
         DECLARE @KinhDoanh nvarchar(20), @DoUong bit = 0, @Topping bit = 0;
@@ -1731,7 +1732,7 @@ BEGIN
                 THROW 52014,@Loi,1;
             END;
             IF NOT EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM WITH (UPDLOCK,HOLDLOCK)
-                           WHERE MaSanPham=@SanPhamCu AND MaPhienBan<>@MaPhienBan)
+                           WHERE MaSanPham=@SanPhamCu AND MaPhienBan<>@MaPhienBan AND DaXoa=0)
                 THROW 52015, N'Sản phẩm phải giữ ít nhất một phiên bản.', 1;
         END;
         UPDATE dbo.PHIEN_BAN_SAN_PHAM SET MaSanPham=@MaSanPham, TenPhienBan=@TenPhienBan,
@@ -1755,7 +1756,8 @@ SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO
 CREATE OR ALTER PROCEDURE dbo.sp_XoaPhienBan
-    @MaPhienBan nvarchar(max)
+    @MaPhienBan nvarchar(max),
+    @XoaMem bit = 0
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -1765,32 +1767,58 @@ BEGIN
     SET CONCAT_NULL_YIELDS_NULL ON;
     SET NUMERIC_ROUNDABORT OFF;
     -- Giữ giao dịch ngoài của bên gọi nếu SQL Server còn cho phép rollback về savepoint.
-    DECLARE @Ngoai int = @@TRANCOUNT, @SanPhamCu nvarchar(20);
+    DECLARE @Ngoai int = @@TRANCOUNT, @SanPhamCu nvarchar(20), @DaXoa bit;
     BEGIN TRY
         IF @Ngoai = 0 BEGIN TRANSACTION;
         ELSE SAVE TRANSACTION CRUD2A;
         SET @MaPhienBan = LTRIM(RTRIM(@MaPhienBan));
         IF NULLIF(@MaPhienBan,N'') IS NULL OR DATALENGTH(@MaPhienBan)>40
             THROW 52001, N'Mã phiên bản phải có từ 1 đến 20 ký tự.', 1;
-        SELECT @SanPhamCu = MaSanPham FROM dbo.PHIEN_BAN_SAN_PHAM WITH (UPDLOCK,HOLDLOCK)
+        SELECT @SanPhamCu = MaSanPham, @DaXoa = DaXoa FROM dbo.PHIEN_BAN_SAN_PHAM WITH (UPDLOCK,HOLDLOCK)
         WHERE MaPhienBan = @MaPhienBan;
-        IF @SanPhamCu IS NULL
+        IF @SanPhamCu IS NULL OR (@DaXoa=1 AND ISNULL(@XoaMem,0)=0)
             THROW 52003, N'Không tìm thấy phiên bản.', 1;
+        IF @DaXoa=1
+        BEGIN
+            IF @Ngoai=0 COMMIT;
+            RETURN;
+        END;
+
+        DECLARE @CoTrongDon bit = 0;
         IF EXISTS (SELECT 1 FROM dbo.CHI_TIET_DON_HANG WITH (HOLDLOCK) WHERE MaPhienBan=@MaPhienBan)
-            THROW 52013, N'Phiên bản đã có trong đơn hàng. Hãy giữ sản phẩm gốc và chuyển sang Không khả dụng nếu cần ngừng bán.', 1;
+            SET @CoTrongDon=1;
         DECLARE @SoGio int, @SoGioHoatDong int;
         SELECT @SoGio=COUNT(DISTINCT c.MaGioHang),
                @SoGioHoatDong=COUNT(DISTINCT CASE WHEN g.TrangThai=N'Đang hoạt động' THEN c.MaGioHang END)
         FROM dbo.CHI_TIET_GIO_HANG c WITH (HOLDLOCK)
         JOIN dbo.GIO_HANG g ON g.MaGioHang=c.MaGioHang
         WHERE c.MaPhienBan=@MaPhienBan;
+
+        IF @XoaMem=1 AND (@CoTrongDon=1 OR @SoGio>0)
+        BEGIN
+            DELETE c
+            FROM dbo.CHI_TIET_GIO_HANG c
+            JOIN dbo.GIO_HANG g ON g.MaGioHang=c.MaGioHang AND g.TrangThai=N'Đang hoạt động'
+            WHERE c.MaPhienBan=@MaPhienBan OR EXISTS (
+                SELECT 1 FROM dbo.CHI_TIET_GIO_HANG p
+                WHERE p.MaGioHang=c.MaGioHang AND p.STTDong=c.STTDongMuaKem AND p.MaPhienBan=@MaPhienBan
+            );
+            UPDATE dbo.PHIEN_BAN_SAN_PHAM
+            SET DaXoa=1, TrangThaiKhaDung=N'Không khả dụng'
+            WHERE MaPhienBan=@MaPhienBan;
+            IF @Ngoai=0 COMMIT;
+            RETURN;
+        END;
+
+        IF @CoTrongDon=1
+            THROW 52013, N'Phiên bản đã có trong đơn hàng. Hãy xác nhận xóa mềm để giữ lịch sử đơn.', 1;
         IF @SoGio>0
         BEGIN
             DECLARE @Loi nvarchar(2048)=CONCAT(N'Phiên bản đã nằm trong ',@SoGio,N' giỏ, gồm ',@SoGioHoatDong,N' giỏ đang hoạt động.');
             THROW 52014,@Loi,1;
         END;
         IF NOT EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM WITH (UPDLOCK,HOLDLOCK)
-                       WHERE MaSanPham=@SanPhamCu AND MaPhienBan<>@MaPhienBan)
+                       WHERE MaSanPham=@SanPhamCu AND MaPhienBan<>@MaPhienBan AND DaXoa=0)
             THROW 52015, N'Sản phẩm phải giữ ít nhất một phiên bản.', 1;
         DELETE dbo.PHIEN_BAN_SAN_PHAM WHERE MaPhienBan=@MaPhienBan;
         IF @Ngoai=0 COMMIT;
@@ -2818,7 +2846,7 @@ END CATCH;
 GO
 BEGIN TRAN;
 BEGIN TRY
-    EXEC dbo.sp_XoaPhienBan N'PB013';
+    EXEC dbo.sp_XoaPhienBan N'PB013', @XoaMem=1;
     THROW 52999,N'Ca 13 phải bị chặn.',1;
 END TRY
 BEGIN CATCH
@@ -2856,6 +2884,48 @@ END TRY
 BEGIN CATCH
     IF @@TRANCOUNT>0 ROLLBACK;
     IF ERROR_NUMBER()<>52014 THROW;
+END CATCH;
+GO
+BEGIN TRAN;
+BEGIN TRY
+    DECLARE @DongDon INT = (SELECT COUNT(*) FROM dbo.CHI_TIET_DON_HANG WHERE MaPhienBan=N'PB001');
+    DECLARE @DongGioLichSu INT = (SELECT COUNT(*) FROM dbo.CHI_TIET_GIO_HANG c
+        JOIN dbo.GIO_HANG g ON g.MaGioHang=c.MaGioHang
+        WHERE c.MaPhienBan=N'PB001' AND g.TrangThai<>N'Đang hoạt động');
+    INSERT dbo.CHI_TIET_GIO_HANG(MaGioHang,STTDong,MaPhienBan,SoLuong,STTDongMuaKem)
+    VALUES (N'GH0026',991,N'PB001',1,NULL), (N'GH0026',992,N'PB014',1,991), (N'GH0026',993,N'PB003',1,NULL);
+
+    EXEC dbo.sp_XoaPhienBan N'PB001', @XoaMem=1;
+    EXEC dbo.sp_XoaPhienBan N'PB001', @XoaMem=1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM
+        WHERE MaPhienBan=N'PB001' AND DaXoa=1 AND TrangThaiKhaDung=N'Không khả dụng')
+        THROW 52999, N'Xóa mềm phải ẩn phiên bản và đánh dấu Không khả dụng.', 1;
+    IF EXISTS (SELECT 1 FROM dbo.CHI_TIET_GIO_HANG c JOIN dbo.GIO_HANG g ON g.MaGioHang=c.MaGioHang
+        WHERE g.TrangThai=N'Đang hoạt động' AND c.MaPhienBan=N'PB001')
+        OR EXISTS (SELECT 1 FROM dbo.CHI_TIET_GIO_HANG WHERE MaGioHang=N'GH0026' AND STTDong=992)
+        OR NOT EXISTS (SELECT 1 FROM dbo.CHI_TIET_GIO_HANG WHERE MaGioHang=N'GH0026' AND STTDong=993)
+        THROW 52999, N'Xóa mềm chỉ gỡ phiên bản và topping đi kèm khỏi giỏ đang hoạt động.', 1;
+    IF @DongDon <> (SELECT COUNT(*) FROM dbo.CHI_TIET_DON_HANG WHERE MaPhienBan=N'PB001')
+        OR @DongGioLichSu <> (SELECT COUNT(*) FROM dbo.CHI_TIET_GIO_HANG c JOIN dbo.GIO_HANG g ON g.MaGioHang=c.MaGioHang
+            WHERE c.MaPhienBan=N'PB001' AND g.TrangThai<>N'Đang hoạt động')
+        THROW 52999, N'Xóa mềm phải giữ lịch sử đơn và giỏ.', 1;
+
+    EXEC dbo.sp_ThemPhienBan N'QA2A',N'SP001',N'Quy cách QA2A',37000,N'Đang bán',370,NULL;
+    EXEC dbo.sp_XoaPhienBan N'QA2A', @XoaMem=1;
+    IF EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM WHERE MaPhienBan=N'QA2A')
+        THROW 52999, N'Phiên bản chưa được dùng và có phiên bản khác phải được xóa hẳn.', 1;
+
+    EXEC dbo.sp_ThemPhienBan N'QA2A',N'SP009',N'Quy cách QA2A',5000,N'Đang bán',NULL,NULL;
+    INSERT dbo.CHI_TIET_GIO_HANG(MaGioHang,STTDong,MaPhienBan,SoLuong) VALUES(N'GH0026',994,N'QA2A',1);
+    EXEC dbo.sp_XoaPhienBan N'QA2A', @XoaMem=1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM WHERE MaPhienBan=N'QA2A' AND DaXoa=1)
+        OR EXISTS (SELECT 1 FROM dbo.CHI_TIET_GIO_HANG WHERE MaGioHang=N'GH0026' AND STTDong=994)
+        THROW 52999, N'Phiên bản chỉ được tham chiếu trong giỏ cũng phải được xóa mềm.', 1;
+    ROLLBACK;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT>0 ROLLBACK;
+    THROW;
 END CATCH;
 GO
 PRINT N'PASS CRUD 2A';

@@ -18,9 +18,12 @@ IF EXISTS (
         SELECT 1 FROM dbo.CHI_TIET_DON_HANG ct WHERE ct.MaPhienBan = ds.MaPhienBan
     ) OR EXISTS (
         SELECT 1 FROM dbo.CHI_TIET_GIO_HANG ct WHERE ct.MaPhienBan = ds.MaPhienBan
+    ) OR NOT EXISTS (
+        SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM pb
+        WHERE pb.MaSanPham=ds.MaSanPham AND pb.MaPhienBan<>ds.MaPhienBan AND pb.DaXoa=0
     ) THEN 0 ELSE 1 END
 )
-    THROW 55902, N'DS02: CoTheXoa phải phản ánh tham chiếu trong đơn và giỏ.', 1;
+    THROW 55902, N'DS02: CoTheXoa phải phản ánh tham chiếu đơn, giỏ và phiên bản còn lại.', 1;
 IF NOT EXISTS (SELECT 1 FROM #DanhSach3A WHERE MaPhienBan = N'PB001' AND LoaiSanPham = N'Đồ uống')
    OR NOT EXISTS (SELECT 1 FROM #DanhSach3A WHERE MaPhienBan = N'PB014' AND LoaiSanPham = N'Topping')
     THROW 55903, N'DS03: Phân loại sản phẩm sai.', 1;
@@ -76,6 +79,20 @@ BEGIN
     SET @ExpectedError += 1;
 END;
 
+BEGIN TRANSACTION;
+BEGIN TRY
+    EXEC dbo.sp_XoaPhienBan N'PB001', @XoaMem=1;
+    TRUNCATE TABLE #DanhSach3A;
+    INSERT #DanhSach3A EXEC dbo.sp_DanhSachPhienBan;
+    IF EXISTS (SELECT 1 FROM #DanhSach3A WHERE MaPhienBan=N'PB001')
+        THROW 55910, N'DS10: Phiên bản xóa mềm không được xuất hiện trong danh sách.', 1;
+    ROLLBACK;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT>0 ROLLBACK;
+    THROW;
+END CATCH;
+
 DROP TABLE #DanhSach3A;
-PRINT N'PASS 3A: SP danh sách phiên bản (DS01–DS09).';
+PRINT N'PASS 3A: SP danh sách phiên bản (DS01–DS10).';
 GO

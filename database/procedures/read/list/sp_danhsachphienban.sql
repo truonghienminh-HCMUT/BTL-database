@@ -55,13 +55,17 @@ BEGIN
                SELECT 1 FROM dbo.CHI_TIET_DON_HANG AS ct WHERE ct.MaPhienBan = pb.MaPhienBan
            ) OR EXISTS (
                SELECT 1 FROM dbo.CHI_TIET_GIO_HANG AS ct WHERE ct.MaPhienBan = pb.MaPhienBan
+           ) OR NOT EXISTS (
+               SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM AS khac
+               WHERE khac.MaSanPham = pb.MaSanPham AND khac.MaPhienBan <> pb.MaPhienBan AND khac.DaXoa = 0
            ) THEN 0 ELSE 1 END) AS CoTheXoa
     FROM dbo.PHIEN_BAN_SAN_PHAM AS pb
     JOIN dbo.SAN_PHAM AS sp ON sp.MaSanPham = pb.MaSanPham
     JOIN dbo.DANH_MUC AS dm ON dm.MaDanhMuc = sp.MaDanhMuc
     LEFT JOIN dbo.DO_UONG_PHA_CHE AS du ON du.MaSanPham = sp.MaSanPham
     LEFT JOIN dbo.TOPPING AS tp ON tp.MaSanPham = sp.MaSanPham
-    WHERE (@MaDanhMuc IS NULL OR dm.MaDanhMuc IN (SELECT MaDanhMuc FROM DanhMucLoc))
+    WHERE pb.DaXoa = 0
+      AND (@MaDanhMuc IS NULL OR dm.MaDanhMuc IN (SELECT MaDanhMuc FROM DanhMucLoc))
       AND (@TuKhoa IS NULL OR CHARINDEX(@TuKhoa, sp.TenSanPham) > 0
                            OR CHARINDEX(@TuKhoa, pb.TenPhienBan) > 0)
       AND (@GiaTu IS NULL OR pb.GiaBanHienTai >= @GiaTu)

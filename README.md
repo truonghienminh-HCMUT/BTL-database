@@ -21,8 +21,9 @@ Trước khi chạy dự án trên máy mới, cần cài đặt sẵn:
 
 **Nếu đã có CSDL local**, chọn đúng DB hiện tại trong SSMS và chạy toàn bộ
 [database/schema/extend_storefront.sql](database/schema/extend_storefront.sql) bằng tài khoản quản trị.
-Script nâng cấp luồng đơn tại quán trên dữ liệu hiện có.
-Nếu dựng DB mới theo bước dưới, bản gộp đã bao gồm nâng cấp này.
+Để cập nhật quản lý phiên bản, sau đó chạy lần lượt [sp_SuaPhienBan](database/procedures/crud/sp_suaphienban.sql),
+[sp_XoaPhienBan](database/procedures/crud/sp_xoaphienban.sql) và [sp_DanhSachPhienBan](database/procedures/read/list/sp_danhsachphienban.sql) trên cùng DB.
+Nếu dựng DB mới theo bước dưới, bản gộp đã bao gồm các thay đổi này.
 
 ### Bước 1: Dựng Database trên SQL Server (SSMS)
 

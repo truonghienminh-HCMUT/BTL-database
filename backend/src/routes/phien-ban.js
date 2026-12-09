@@ -6,17 +6,6 @@ const { chuoi, soNguyen, quyCach, soNguyenTuSql, khongHopLe } = require('../tham
 
 const router = Router();
 
-function boDauTiengViet(value) {
-    return String(value ?? '')
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/đ/g, 'd')
-        .replace(/Đ/g, 'D')
-        .trim()
-        .replace(/\s+/g, ' ')
-        .toLowerCase();
-}
-
 router.get('/', batDongBo(async (req, res) => {
     const query = req.query;
     const tuKhoa = chuoi(query.TuKhoa, 'TuKhoa', 200);
@@ -84,11 +73,11 @@ router.delete('/:MaPhienBan', batDongBo(async (req, res) => {
 
     if (xacNhan !== undefined) {
         if (typeof xacNhan !== 'string' || !xacNhan.trim()) {
-            throw khongHopLe('Vui lòng nhập lệnh xác nhận xóa.');
+            throw khongHopLe('Vui lòng nhập lại tên sản phẩm để xác nhận xóa.');
         }
         const { recordset } = await (await db.request())
-            .input('MaPhienBan', sql.NVarChar(20), ma)
-            .query(`SELECT pb.MaPhienBan, sp.TenSanPham
+            .input('MaPhienBan', sql.NVarChar(sql.MAX), ma)
+            .query(`SELECT sp.TenSanPham
                 FROM dbo.PHIEN_BAN_SAN_PHAM pb
                 JOIN dbo.SAN_PHAM sp ON sp.MaSanPham = pb.MaSanPham
                 WHERE pb.MaPhienBan = @MaPhienBan`);
@@ -96,43 +85,14 @@ router.delete('/:MaPhienBan', batDongBo(async (req, res) => {
         if (!info) {
             throw new ApiError(404, 52003, 'Không tìm thấy phiên bản.');
         }
-        const lenhDung = `sudo dellete ${boDauTiengViet(info.TenSanPham)}`;
-        if (xacNhan.trim().replace(/\s+/g, ' ').toLowerCase() !== lenhDung) {
-            throw khongHopLe(`Sai lệnh xác nhận. Vui lòng nhập chính xác: ${lenhDung}`);
+        if (xacNhan.trim().normalize('NFC') !== info.TenSanPham.trim().normalize('NFC')) {
+            throw khongHopLe(`Tên xác nhận không khớp. Vui lòng nhập lại tên sản phẩm “${info.TenSanPham}”.`);
         }
     }
 
-    try {
-        await (await db.request())
-            .input('MaPhienBan', sql.NVarChar(sql.MAX), ma)
-            .execute('dbo.sp_XoaPhienBan');
-    } catch (error) {
-        if (xacNhan !== undefined && [52013, 52014, 52015].includes(error.number)) {
-            await (await db.request())
-                .input('MaPhienBan', sql.NVarChar(20), ma)
-                .query(`SET XACT_ABORT ON;
-                    BEGIN TRANSACTION;
-                    DELETE c
-                    FROM dbo.CHI_TIET_GIO_HANG c
-                    JOIN dbo.GIO_HANG g ON g.MaGioHang = c.MaGioHang AND g.TrangThai = N'Đang hoạt động'
-                    WHERE c.STTDongMuaKem IN (
-                        SELECT p.STTDong FROM dbo.CHI_TIET_GIO_HANG p
-                        WHERE p.MaGioHang = c.MaGioHang AND p.MaPhienBan = @MaPhienBan
-                    );
-                    DELETE c
-                    FROM dbo.CHI_TIET_GIO_HANG c
-                    JOIN dbo.GIO_HANG g ON g.MaGioHang = c.MaGioHang AND g.TrangThai = N'Đang hoạt động'
-                    WHERE c.MaPhienBan = @MaPhienBan;
-                    UPDATE dbo.PHIEN_BAN_SAN_PHAM
-                    SET TrangThaiKhaDung = N'Không khả dụng', DaXoa = 1
-                    WHERE MaPhienBan = @MaPhienBan;
-                    COMMIT TRANSACTION;`);
-            res.status(204).end();
-            return;
-        }
-        throw error;
-    }
-
+    const request = (await db.request()).input('MaPhienBan', sql.NVarChar(sql.MAX), ma);
+    if (xacNhan !== undefined) request.input('XoaMem', sql.Bit, true);
+    await request.execute('dbo.sp_XoaPhienBan');
     res.status(204).end();
 }));
 

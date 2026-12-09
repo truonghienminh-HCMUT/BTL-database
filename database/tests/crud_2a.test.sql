@@ -138,7 +138,7 @@ END CATCH;
 GO
 BEGIN TRAN;
 BEGIN TRY
-    EXEC dbo.sp_XoaPhienBan N'PB013';
+    EXEC dbo.sp_XoaPhienBan N'PB013', @XoaMem=1;
     THROW 52999,N'Ca 13 phải bị chặn.',1;
 END TRY
 BEGIN CATCH
@@ -176,6 +176,48 @@ END TRY
 BEGIN CATCH
     IF @@TRANCOUNT>0 ROLLBACK;
     IF ERROR_NUMBER()<>52014 THROW;
+END CATCH;
+GO
+BEGIN TRAN;
+BEGIN TRY
+    DECLARE @DongDon INT = (SELECT COUNT(*) FROM dbo.CHI_TIET_DON_HANG WHERE MaPhienBan=N'PB001');
+    DECLARE @DongGioLichSu INT = (SELECT COUNT(*) FROM dbo.CHI_TIET_GIO_HANG c
+        JOIN dbo.GIO_HANG g ON g.MaGioHang=c.MaGioHang
+        WHERE c.MaPhienBan=N'PB001' AND g.TrangThai<>N'Đang hoạt động');
+    INSERT dbo.CHI_TIET_GIO_HANG(MaGioHang,STTDong,MaPhienBan,SoLuong,STTDongMuaKem)
+    VALUES (N'GH0026',991,N'PB001',1,NULL), (N'GH0026',992,N'PB014',1,991), (N'GH0026',993,N'PB003',1,NULL);
+
+    EXEC dbo.sp_XoaPhienBan N'PB001', @XoaMem=1;
+    EXEC dbo.sp_XoaPhienBan N'PB001', @XoaMem=1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM
+        WHERE MaPhienBan=N'PB001' AND DaXoa=1 AND TrangThaiKhaDung=N'Không khả dụng')
+        THROW 52999, N'Xóa mềm phải ẩn phiên bản và đánh dấu Không khả dụng.', 1;
+    IF EXISTS (SELECT 1 FROM dbo.CHI_TIET_GIO_HANG c JOIN dbo.GIO_HANG g ON g.MaGioHang=c.MaGioHang
+        WHERE g.TrangThai=N'Đang hoạt động' AND c.MaPhienBan=N'PB001')
+        OR EXISTS (SELECT 1 FROM dbo.CHI_TIET_GIO_HANG WHERE MaGioHang=N'GH0026' AND STTDong=992)
+        OR NOT EXISTS (SELECT 1 FROM dbo.CHI_TIET_GIO_HANG WHERE MaGioHang=N'GH0026' AND STTDong=993)
+        THROW 52999, N'Xóa mềm chỉ gỡ phiên bản và topping đi kèm khỏi giỏ đang hoạt động.', 1;
+    IF @DongDon <> (SELECT COUNT(*) FROM dbo.CHI_TIET_DON_HANG WHERE MaPhienBan=N'PB001')
+        OR @DongGioLichSu <> (SELECT COUNT(*) FROM dbo.CHI_TIET_GIO_HANG c JOIN dbo.GIO_HANG g ON g.MaGioHang=c.MaGioHang
+            WHERE c.MaPhienBan=N'PB001' AND g.TrangThai<>N'Đang hoạt động')
+        THROW 52999, N'Xóa mềm phải giữ lịch sử đơn và giỏ.', 1;
+
+    EXEC dbo.sp_ThemPhienBan N'QA2A',N'SP001',N'Quy cách QA2A',37000,N'Đang bán',370,NULL;
+    EXEC dbo.sp_XoaPhienBan N'QA2A', @XoaMem=1;
+    IF EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM WHERE MaPhienBan=N'QA2A')
+        THROW 52999, N'Phiên bản chưa được dùng và có phiên bản khác phải được xóa hẳn.', 1;
+
+    EXEC dbo.sp_ThemPhienBan N'QA2A',N'SP009',N'Quy cách QA2A',5000,N'Đang bán',NULL,NULL;
+    INSERT dbo.CHI_TIET_GIO_HANG(MaGioHang,STTDong,MaPhienBan,SoLuong) VALUES(N'GH0026',994,N'QA2A',1);
+    EXEC dbo.sp_XoaPhienBan N'QA2A', @XoaMem=1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM WHERE MaPhienBan=N'QA2A' AND DaXoa=1)
+        OR EXISTS (SELECT 1 FROM dbo.CHI_TIET_GIO_HANG WHERE MaGioHang=N'GH0026' AND STTDong=994)
+        THROW 52999, N'Phiên bản chỉ được tham chiếu trong giỏ cũng phải được xóa mềm.', 1;
+    ROLLBACK;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT>0 ROLLBACK;
+    THROW;
 END CATCH;
 GO
 PRINT N'PASS CRUD 2A';

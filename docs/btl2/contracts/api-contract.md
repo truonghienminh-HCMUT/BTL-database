@@ -108,7 +108,9 @@ Mỗi phần tử có các cột `XepHang`, `MaSanPham`, `TenSanPham`, `TenDanhM
 
 ### Kết quả của A4
 
-Mỗi phần tử có `MaPhienBan`, `MaSanPham`, `TenSanPham`, `TenPhienBan`, `MaDanhMuc`, `TenDanhMuc`, `GiaBanHienTai`, `TrangThaiKhaDung`, `DungTichMl`, `KhoiLuongG`, `LoaiSanPham` và `CoTheXoa`. `CoTheXoa` là boolean. `false` nghĩa là phiên bản có tham chiếu đơn/giỏ. Với `true`, SP xóa vẫn có thể trả `52015` nếu đây là phiên bản cuối.
+Mỗi phần tử có `MaPhienBan`, `MaSanPham`, `TenSanPham`, `TenPhienBan`, `MaDanhMuc`, `TenDanhMuc`, `GiaBanHienTai`, `TrangThaiKhaDung`, `DungTichMl`, `KhoiLuongG`, `LoaiSanPham` và `CoTheXoa`. Danh sách bỏ qua phiên bản đã xóa mềm. `CoTheXoa` là boolean cho biết phiên bản đủ điều kiện xóa hẳn tại thời điểm truy vấn.
+
+A7 nhận tùy chọn `{ XacNhan: string }` là tên sản phẩm. Sau khi xác nhận khớp, backend truyền `@XoaMem=1` vào `sp_XoaPhienBan`. Thủ tục xóa hẳn phiên bản chưa được dùng nếu sản phẩm còn phiên bản khác. Nếu phiên bản có tham chiếu đơn hoặc giỏ, thủ tục gỡ các dòng liên quan khỏi giỏ hoạt động và ẩn phiên bản, đồng thời giữ lịch sử. Trường hợp chưa được dùng và là phiên bản cuối vẫn trả `52015`.
 
 Từ khóa tìm theo nghĩa đen trên tên sản phẩm hoặc tên phiên bản. Chọn danh mục cha lấy cả các cấp con. `SapXepTheo` nhận `Ten`, `Gia`, `DanhMuc`, còn `Chieu` nhận `ASC`, `DESC`. Khi bằng nhau ở cột sắp xếp, dùng `MaPhienBan` tăng dần. Các lỗi nghiệp vụ gồm `55001` (khoảng giá), `55002` (cột sắp xếp), `55003` (chiều sắp xếp), `55004` (trạng thái) và `55005` (danh mục không tồn tại).
 
@@ -126,7 +128,7 @@ Kiểm tra trước ở frontend chỉ để báo lỗi sớm. SP vẫn là nơi
 | Màn hình | Kiểm tra |
 |---|---|
 | 3.1 | Đủ các trường bắt buộc; giá là số nguyên > 0. Chọn sản phẩm đồ uống thì hiện ô dung tích (> 0) và ẩn ô khối lượng; chọn topping thì ngược lại |
-| 3.2 | Giá từ ≤ giá đến; xóa thì hỏi xác nhận trước; nút Xóa mờ khi `CoTheXoa` là `false` |
+| 3.2 | Giá từ ≤ giá đến; nhập lại tên sản phẩm trước khi xóa phiên bản; hiển thị lỗi từ thủ tục nếu thao tác bị chặn |
 | 3.3 Bán chạy | Từ ngày ≤ đến ngày; số lượng tối thiểu là số nguyên ≥ 0 |
 
 ## 8. Chạy thử local
