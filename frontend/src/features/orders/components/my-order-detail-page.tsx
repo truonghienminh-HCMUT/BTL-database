@@ -16,6 +16,7 @@ import {
   startMyOrderPayment,
   submitOrderReview,
 } from '../api/orders-api';
+import { useOrderEvents } from '../hooks/use-order-events';
 
 export function MyOrderDetailPage() {
   const { maDonHang = '' } = useParams();
@@ -30,10 +31,17 @@ export function MyOrderDetailPage() {
     Record<number, string>
   >({});
 
+  useOrderEvents({
+    scope: 'customer',
+    maDonHang,
+    enabled: Boolean(maDonHang),
+  });
+
   const orderQuery = useQuery({
     queryKey: ['my-order-detail', maDonHang],
     queryFn: () => getMyOrderDetail(maDonHang),
     enabled: Boolean(maDonHang),
+    refetchOnWindowFocus: true,
   });
 
   const order = orderQuery.data;
@@ -42,6 +50,7 @@ export function MyOrderDetailPage() {
     queryKey: ['my-order-payment', maDonHang],
     queryFn: () => getMyOrderPayment(maDonHang),
     enabled: Boolean(maDonHang && order?.PhuongThucTT === 'Trực tuyến'),
+    refetchOnWindowFocus: true,
   });
 
   const refetchAll = React.useCallback(() => {

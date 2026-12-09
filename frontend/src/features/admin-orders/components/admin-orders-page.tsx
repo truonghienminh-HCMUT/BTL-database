@@ -17,6 +17,7 @@ import {
 import { formatDateTime, formatVnd } from '../../../lib/api-client';
 import { SqlApiError } from '../../../types/api';
 import type { TrangThaiDon } from '../../../types/cart-order.types';
+import { useOrderEvents } from '../../orders/hooks/use-order-events';
 import { getAdminOrders } from '../api/admin-orders-api';
 
 const ORDER_STATUSES: ('' | TrangThaiDon)[] = [
@@ -37,6 +38,8 @@ export function AdminOrdersPage() {
   const [trang, setTrang] = React.useState(1);
   const kichThuoc = 15;
 
+  useOrderEvents({ scope: 'admin' });
+
   const ordersQuery = useQuery({
     queryKey: ['admin-orders', maDonHang, status, tuNgay, denNgay, trang],
     queryFn: () =>
@@ -48,6 +51,7 @@ export function AdminOrdersPage() {
         Trang: trang,
         KichThuoc: kichThuoc,
       }),
+    refetchOnWindowFocus: true,
   });
 
   const apiError =
