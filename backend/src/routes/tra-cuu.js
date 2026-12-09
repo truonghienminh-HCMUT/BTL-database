@@ -8,6 +8,7 @@ router.get('/danh-muc', batDongBo(async (req, res) => {
     const result = await (await db.request()).query(`
         SELECT MaDanhMuc, TenDanhMuc, MaDanhMucCha
         FROM dbo.DANH_MUC
+        WHERE DaXoa = 0
         ORDER BY TenDanhMuc, MaDanhMuc;
     `);
     res.json(result.recordset);

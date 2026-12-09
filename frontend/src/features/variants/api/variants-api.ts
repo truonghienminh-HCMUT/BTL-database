@@ -44,6 +44,11 @@ export function updateVariant(
   return api.put(`/phien-ban/${encodeURIComponent(maPhienBan)}`, payload);
 }
 
-export function deleteVariant(maPhienBan: string): Promise<void> {
-  return api.delete(`/phien-ban/${encodeURIComponent(maPhienBan)}`);
+export function deleteVariant(
+  maPhienBan: string,
+  xacNhan: string,
+): Promise<void> {
+  return api.delete(`/phien-ban/${encodeURIComponent(maPhienBan)}`, {
+    data: { XacNhan: xacNhan },
+  });
 }

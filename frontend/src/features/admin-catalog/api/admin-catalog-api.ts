@@ -38,6 +38,15 @@ export function updateAdminCategory(
   );
 }
 
+export function deleteAdminCategory(
+  maDanhMuc: string,
+  xacNhan: string,
+): Promise<void> {
+  return api.delete(`/ban-hang/admin/danh-muc/${encodeURIComponent(maDanhMuc)}`, {
+    data: { XacNhan: xacNhan },
+  });
+}
+
 export function getAdminProducts(
   trang = 1,
   kichThuoc = 50,

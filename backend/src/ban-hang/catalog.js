@@ -5,6 +5,16 @@ const { imageBody, parseProductInput, productPhotoUrls, storeProductImages, send
 const router = express.Router(), admin = guard('QuanTriVien'), customer = guard('KhachHang');
 const active = ['Hoạt động','Ngừng hoạt động'];
 const productStatuses = ['Đang kinh doanh','Ngừng kinh doanh'];
+function stripVietnamese(value) {
+    return String(value ?? '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .replace(/Đ/g, 'D')
+        .trim()
+        .replace(/\s+/g, ' ')
+        .toLowerCase();
+}
 const categories = 'MaDanhMuc,TenDanhMuc,MaDanhMucCha,MoTa';
 const productFields = `s.MaSanPham,s.TenSanPham,s.MoTa,s.MaDanhMuc,s.TrangThaiKinhDoanh,
    CASE WHEN t.MaSanPham IS NULL THEN N'Đồ uống' ELSE N'Topping' END LoaiSanPham,
@@ -34,7 +44,7 @@ async function images(tx, ma) {
 async function publicProduct(tx, product) {
     const { MaSanPham,TenSanPham,MoTa,MaDanhMuc,LoaiSanPham } = product;
     const PhienBan = await rows(tx, `SELECT MaPhienBan,TenPhienBan,GiaBanHienTai,TrangThaiKhaDung,DungTichMl,KhoiLuongG
-        FROM dbo.PHIEN_BAN_SAN_PHAM WHERE MaSanPham=@ma ORDER BY TenPhienBan,MaPhienBan`, { ma: MaSanPham });
+        FROM dbo.PHIEN_BAN_SAN_PHAM WHERE MaSanPham=@ma AND DaXoa=0 ORDER BY TenPhienBan,MaPhienBan`, { ma: MaSanPham });
     return { MaSanPham,TenSanPham,MoTa,MaDanhMuc,LoaiSanPham,HinhAnh: await images(tx, MaSanPham),PhienBan };
 }
 async function adminProduct(tx, product) {
@@ -43,7 +53,7 @@ async function adminProduct(tx, product) {
         HinhAnh: await images(tx, base.MaSanPham) };
 }
 router.get('/danh-muc', route(async (req, res) => res.json(await rows(null, `SELECT ${categories}
-    FROM dbo.DANH_MUC ORDER BY TenDanhMuc,MaDanhMuc`))));
+    FROM dbo.DANH_MUC WHERE DaXoa=0 ORDER BY TenDanhMuc,MaDanhMuc`))));
 router.get('/anh-san-pham/:name', sendProductImage);
 router.get('/thuc-don', route(async (req, res) => {
     const dm = optional(req.query, 'MaDanhMuc'), kw = optional(req.query, 'TuKhoa', 120);
@@ -51,13 +61,14 @@ router.get('/thuc-don', route(async (req, res) => {
     const p = paging(req.query);
     const result = await transaction(async tx => {
         const items = await list(tx, p, productFields, productFrom,
-            `s.TrangThaiKinhDoanh=N'Đang kinh doanh' AND (@dm IS NULL OR s.MaDanhMuc IN (SELECT MaDanhMuc FROM subtree))
+            `s.TrangThaiKinhDoanh=N'Đang kinh doanh' AND EXISTS (SELECT 1 FROM dbo.DANH_MUC d WHERE d.MaDanhMuc=s.MaDanhMuc AND d.DaXoa=0)
+             AND (@dm IS NULL OR s.MaDanhMuc IN (SELECT MaDanhMuc FROM subtree))
              AND (@type IS NULL OR @type=CASE WHEN t.MaSanPham IS NULL THEN N'Đồ uống' ELSE N'Topping' END)
              AND (@kw IS NULL OR CHARINDEX(@kw,s.TenSanPham)>0 OR EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM b
-                WHERE b.MaSanPham=s.MaSanPham AND CHARINDEX(@kw,b.TenPhienBan)>0))`,
+                WHERE b.MaSanPham=s.MaSanPham AND b.DaXoa=0 AND CHARINDEX(@kw,b.TenPhienBan)>0))`,
             's.TenSanPham,s.MaSanPham', { dm, kw, type }, `;WITH subtree AS
-                (SELECT MaDanhMuc FROM dbo.DANH_MUC WHERE MaDanhMuc=@dm UNION ALL
-                 SELECT c.MaDanhMuc FROM dbo.DANH_MUC c JOIN subtree x ON c.MaDanhMucCha=x.MaDanhMuc)`);
+                (SELECT MaDanhMuc FROM dbo.DANH_MUC WHERE MaDanhMuc=@dm AND DaXoa=0 UNION ALL
+                 SELECT c.MaDanhMuc FROM dbo.DANH_MUC c JOIN subtree x ON c.MaDanhMucCha=x.MaDanhMuc WHERE c.DaXoa=0)`);
         for (const [i, mon] of items.DanhSach.entries()) items.DanhSach[i] = await publicProduct(tx, mon);
         return items;
     });
@@ -182,6 +193,39 @@ for (const method of ['post','put']) {
         res.status(creating ? 201 : 200).json(saved);
     }));
 }
+router.delete('/admin/danh-muc/:ma', admin, route(async (req, res) => {
+    const ma = str(req.params.ma, 20);
+    const confirmText = str(req.body?.XacNhan, 200);
+    await transaction(async tx => {
+        const cat = await row(tx, 'SELECT MaDanhMuc, TenDanhMuc FROM dbo.DANH_MUC WHERE MaDanhMuc=@ma AND DaXoa=0', { ma });
+        if (!cat) fail(57005);
+        const expected = `sudo dellete ${stripVietnamese(cat.TenDanhMuc)}`;
+        if (confirmText.replace(/\s+/g, ' ').toLowerCase() !== expected) {
+            fail(57000, `Sai lệnh xác nhận. Vui lòng nhập chính xác: ${expected}`);
+        }
+        const hasRefs = await row(tx, `SELECT TOP (1) 1 AS HasRef
+            WHERE EXISTS (SELECT 1 FROM dbo.DANH_MUC WHERE MaDanhMucCha=@ma)
+               OR EXISTS (SELECT 1 FROM dbo.SAN_PHAM WHERE MaDanhMuc=@ma)`, { ma });
+        if (!hasRefs) {
+            await query(tx, 'DELETE dbo.DANH_MUC WHERE MaDanhMuc=@ma', { ma });
+            return;
+        }
+        await query(tx, `;WITH subtree AS (
+                SELECT MaDanhMuc FROM dbo.DANH_MUC WHERE MaDanhMuc=@ma
+                UNION ALL
+                SELECT c.MaDanhMuc FROM dbo.DANH_MUC c JOIN subtree x ON c.MaDanhMucCha=x.MaDanhMuc
+            )
+            UPDATE dbo.DANH_MUC SET DaXoa=1 WHERE MaDanhMuc IN (SELECT MaDanhMuc FROM subtree);
+            ;WITH subtree AS (
+                SELECT MaDanhMuc FROM dbo.DANH_MUC WHERE MaDanhMuc=@ma
+                UNION ALL
+                SELECT c.MaDanhMuc FROM dbo.DANH_MUC c JOIN subtree x ON c.MaDanhMucCha=x.MaDanhMuc
+            )
+            UPDATE dbo.SAN_PHAM SET TrangThaiKinhDoanh=N'Ngừng kinh doanh'
+            WHERE MaDanhMuc IN (SELECT MaDanhMuc FROM subtree);`, { ma });
+    });
+    res.status(204).end();
+}));
 router.delete('/admin/san-pham/:ma', admin, route(async (req, res) => {
     const ma = str(req.params.ma, 20);
     const result = await query(null, "UPDATE dbo.SAN_PHAM SET TrangThaiKinhDoanh=N'Ngừng kinh doanh' WHERE MaSanPham=@ma", { ma });
@@ -238,7 +282,7 @@ async function saveShipping(tx, b, ma, creating) {
     return shippingOut(tx, result);
 }
 for (const r of [
-    { path:'danh-muc', pre:'DM', write:saveCategory, fields:categories, from:'FROM dbo.DANH_MUC', by:'TenDanhMuc,MaDanhMuc' },
+    { path:'danh-muc', pre:'DM', write:saveCategory, fields:categories, from:'FROM dbo.DANH_MUC', by:'TenDanhMuc,MaDanhMuc', baseWhere:'DaXoa=0' },
     { path:'san-pham', fields:productFields, from:productFrom, by:'s.TenSanPham,s.MaSanPham', out:adminProduct,
         status: { column:'s.TrangThaiKinhDoanh', values:productStatuses } },
     { path:'ma-giam-gia', pre:'GG', write:saveDiscount, fields:discountFields, from:'FROM dbo.MA_GIAM_GIA', by:'TenChuongTrinh,MaDinhDanh', out:discountOut },
@@ -248,9 +292,9 @@ for (const r of [
     const path = '/admin/' + r.path;
     router.get(path, admin, route(async (req,res) => {
         const st = r.status && req.query.TrangThai !== undefined ? oneOf(req.query.TrangThai,r.status.values) : null;
+        const where = [r.baseWhere, r.status ? `(@st IS NULL OR ${r.status.column}=@st)` : null].filter(Boolean).join(' AND ') || '1=1';
         res.json(await transaction(async tx => {
-            const result = await list(tx, paging(req.query), r.fields, r.from,
-                r.status ? `(@st IS NULL OR ${r.status.column}=@st)` : '1=1', r.by, { st });
+            const result = await list(tx, paging(req.query), r.fields, r.from, where, r.by, { st });
             if (r.out) for (const [i, item] of result.DanhSach.entries()) result.DanhSach[i] = await r.out(tx, item);
             return result;
         }));
