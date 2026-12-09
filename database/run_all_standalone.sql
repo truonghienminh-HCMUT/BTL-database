@@ -25,6 +25,7 @@ GO
 
 USE [$(DatabaseName)];
 GO
+
 -- END database/schema/create_database.sql
 
 -- BEGIN database/schema/session_options.sql
@@ -40,6 +41,7 @@ SET NOCOUNT ON;
 SET XACT_ABORT ON;
 SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 GO
+
 -- END database/schema/session_options.sql
 
 -- BEGIN database/schema/create_tables.sql
@@ -458,6 +460,7 @@ CREATE TABLE dbo.DANH_GIA (
 
 COMMIT TRANSACTION;
 GO
+
 -- END database/schema/create_tables.sql
 
 -- BEGIN database/triggers/derived/trg_ctdh_tinhtien.sql
@@ -518,6 +521,7 @@ BEGIN
        OR dh.TongTienPhaiTra <> t.TongTienHang + dh.PhiGiaoHang - dh.SoTienGiamGia;
 END;
 GO
+
 -- END database/triggers/derived/trg_ctdh_tinhtien.sql
 
 -- BEGIN database/triggers/derived/trg_dh_tinhphaitra.sql
@@ -561,6 +565,7 @@ BEGIN
        OR dh.TongTienPhaiTra <> t.TongHang + dh.PhiGiaoHang - dh.SoTienGiamGia;
 END;
 GO
+
 -- END database/triggers/derived/trg_dh_tinhphaitra.sql
 
 -- BEGIN database/triggers/business/trg_1a_semantic.sql
@@ -739,6 +744,7 @@ BEGIN
        THROW 51607, N'SC10: Không thể hạ giới hạn thấp hơn số lượt đã dùng.', 1;
 END;
 GO
+
 -- END database/triggers/business/trg_1a_semantic.sql
 
 
@@ -852,6 +858,7 @@ BEGIN
     END;
 END;
 GO
+
 -- END database/triggers/business/trg_ctdh_muakem.sql
 
 GO
@@ -1284,79 +1291,292 @@ BEGIN CATCH
     THROW;
 END CATCH;
 GO
+
 -- END database/seed/seed_data.sql
 
 
 -- Hàm của 2C và 3B, procedure của 2A, 3A và 2B.
--- BEGIN database/functions/fn1/fn_xephangkhachhang.sql
+-- BEGIN database/functions/fn1/fn_tinhtruocdonhang.sql
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO
-CREATE OR ALTER FUNCTION dbo.fn_XepHangKhachHang
+
+CREATE OR ALTER FUNCTION dbo.fn_TinhTruocDonHang
 (
-    @MaKhachHang NVARCHAR(MAX),
-    @Nam INT
+    @MaKhachHang   NVARCHAR(MAX),
+    @MaGioHang     NVARCHAR(MAX),
+    @MaDiaChi      NVARCHAR(MAX),
+    @PhuongThucTT  NVARCHAR(MAX),
+    @ChuoiMaSuDung NVARCHAR(MAX) = NULL
 )
-RETURNS NVARCHAR(200)
+RETURNS @KetQua TABLE
+(
+    MaLoi           INT           NOT NULL,
+    ThongBaoLoi     NVARCHAR(200) NULL,
+    MaGiamGia       NVARCHAR(20)  NULL,
+    TongTienHang    DECIMAL(19,0) NOT NULL,
+    SoTienGiamGia   DECIMAL(19,0) NOT NULL,
+    TienMonSauGiam  DECIMAL(19,0) NOT NULL,
+    PhiGiaoHang     DECIMAL(19,0) NOT NULL,
+    TongTienPhaiTra DECIMAL(19,0) NOT NULL
+)
 AS
 BEGIN
-    -- Nhận MAX để phát hiện mã quá dài trước khi SQL Server cắt về 20 ký tự.
+    -- 1. Kiểm tra tham số đầu vào (nhận NVARCHAR(MAX) để phát hiện mã quá dài trước khi bị cắt).
     SET @MaKhachHang = LTRIM(RTRIM(@MaKhachHang));
     IF NULLIF(@MaKhachHang, N'') IS NULL OR DATALENGTH(@MaKhachHang) > 40
-        RETURN N'LỖI: Mã khách hàng phải có từ 1 đến 20 ký tự.';
+    BEGIN
+        INSERT INTO @KetQua VALUES (57000, N'LỖI: Mã khách hàng phải có từ 1 đến 20 ký tự.', NULL, 0, 0, 0, 0, 0);
+        RETURN;
+    END;
 
-    DECLARE @NgayBatDau DATE;
-    SELECT @NgayBatDau = NgayBatDau FROM dbo.KHACH_HANG
-    WHERE MaNguoiDung = @MaKhachHang;
-    IF @NgayBatDau IS NULL
-        RETURN N'LỖI: Khách hàng không tồn tại.';
-    IF @Nam IS NULL OR @Nam < YEAR(@NgayBatDau) OR @Nam > YEAR(GETDATE())
-        RETURN N'LỖI: Năm phải từ năm khách bắt đầu sử dụng đến năm hiện tại.';
+    SET @MaGioHang = LTRIM(RTRIM(@MaGioHang));
+    IF NULLIF(@MaGioHang, N'') IS NULL OR DATALENGTH(@MaGioHang) > 40
+    BEGIN
+        INSERT INTO @KetQua VALUES (57000, N'LỖI: Mã giỏ hàng phải có từ 1 đến 20 ký tự.', NULL, 0, 0, 0, 0, 0);
+        RETURN;
+    END;
 
-    DECLARE @TongTien DECIMAL(38,0) = 0, @SoDon BIGINT = 0,
-            @Thang INT, @ThangTruoc INT = NULL, @Chuoi INT = 0,
-            @ChuoiDaiNhat INT = 0, @Tien DECIMAL(19,0), @Hang INT;
-    -- Cursor LOCAL được đóng và giải phóng trước khi trả kết quả.
-    DECLARE don_cursor CURSOR LOCAL FAST_FORWARD FOR
-        SELECT MONTH(ThoiDiemDat), TongTienPhaiTra
-        FROM dbo.DON_HANG
-        WHERE MaKhachHang = @MaKhachHang
-          AND TrangThaiHienTai = N'Hoàn tất'
-          AND YEAR(ThoiDiemDat) = @Nam
-        ORDER BY ThoiDiemDat, MaDonHang;
-    OPEN don_cursor;
-    FETCH NEXT FROM don_cursor INTO @Thang, @Tien;
+    SET @MaDiaChi = LTRIM(RTRIM(@MaDiaChi));
+    IF NULLIF(@MaDiaChi, N'') IS NULL OR DATALENGTH(@MaDiaChi) > 40
+    BEGIN
+        INSERT INTO @KetQua VALUES (57000, N'LỖI: Mã địa chỉ phải có từ 1 đến 20 ký tự.', NULL, 0, 0, 0, 0, 0);
+        RETURN;
+    END;
+
+    SET @PhuongThucTT = LTRIM(RTRIM(@PhuongThucTT));
+    IF @PhuongThucTT IS NULL OR @PhuongThucTT NOT IN (N'COD', N'Trực tuyến')
+    BEGIN
+        INSERT INTO @KetQua VALUES (57000, N'LỖI: Phương thức thanh toán phải là COD hoặc Trực tuyến.', NULL, 0, 0, 0, 0, 0);
+        RETURN;
+    END;
+
+    SET @ChuoiMaSuDung = NULLIF(LTRIM(RTRIM(@ChuoiMaSuDung)), N'');
+    IF @ChuoiMaSuDung IS NOT NULL AND DATALENGTH(@ChuoiMaSuDung) > 64
+    BEGIN
+        INSERT INTO @KetQua VALUES (57000, N'LỖI: Mã giảm giá tối đa 32 ký tự.', NULL, 0, 0, 0, 0, 0);
+        RETURN;
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.KHACH_HANG WHERE MaNguoiDung = @MaKhachHang)
+    BEGIN
+        INSERT INTO @KetQua VALUES (57005, N'LỖI: Khách hàng không tồn tại.', NULL, 0, 0, 0, 0, 0);
+        RETURN;
+    END;
+
+    -- 2. Kiểm tra giỏ hàng đang hoạt động của đúng khách hàng.
+    DECLARE @GioHoatDong NVARCHAR(20);
+    SELECT @GioHoatDong = MaGioHang
+    FROM dbo.GIO_HANG
+    WHERE MaKhachHang = @MaKhachHang
+      AND TrangThai = N'Đang hoạt động';
+
+    IF @GioHoatDong IS NULL OR @GioHoatDong <> @MaGioHang
+    BEGIN
+        INSERT INTO @KetQua VALUES (57006, N'Giỏ hoặc báo giá đã thay đổi. Vui lòng tính lại.', NULL, 0, 0, 0, 0, 0);
+        RETURN;
+    END;
+
+    -- Tra cứu trước thông tin mã giảm giá (nếu có) để kiểm tra phạm vi sản phẩm ngay trong vòng lặp cursor.
+    DECLARE @MaGiamGia NVARCHAR(20) = NULL,
+            @TrangThaiMa NVARCHAR(20) = NULL,
+            @ThoiDiemBatDau DATETIME2(0) = NULL,
+            @ThoiDiemKetThuc DATETIME2(0) = NULL,
+            @LoaiGiam NVARCHAR(20) = NULL,
+            @GiaTriGiam DECIMAL(19,2) = NULL,
+            @MucGiamToiDa DECIMAL(19,0) = NULL,
+            @GiaTriDonToiThieu DECIMAL(19,0) = NULL,
+            @GioiHanLuotDung INT = NULL;
+
+    IF @ChuoiMaSuDung IS NOT NULL
+    BEGIN
+        SELECT
+            @MaGiamGia = MaDinhDanh,
+            @TrangThaiMa = TrangThai,
+            @ThoiDiemBatDau = ThoiDiemBatDau,
+            @ThoiDiemKetThuc = ThoiDiemKetThuc,
+            @LoaiGiam = LoaiGiam,
+            @GiaTriGiam = GiaTriGiam,
+            @MucGiamToiDa = MucGiamToiDa,
+            @GiaTriDonToiThieu = GiaTriDonToiThieu,
+            @GioiHanLuotDung = GioiHanLuotDung
+        FROM dbo.MA_GIAM_GIA
+        WHERE ChuoiMaSuDung = @ChuoiMaSuDung;
+    END;
+
+    -- 3. Dùng CURSOR duyệt từng dòng trong giỏ hàng:
+    --    kiểm tra tình trạng bán, cộng tổng tiền hàng và kiểm tra phạm vi áp dụng mã giảm giá.
+    DECLARE @TongTienHang DECIMAL(38,0) = 0,
+            @SoDong INT = 0,
+            @HopLePhamVi BIT = 1,
+            @SoLuong INT,
+            @GiaBanHienTai DECIMAL(19,0),
+            @TrangThaiKhaDung NVARCHAR(20),
+            @TrangThaiKinhDoanh NVARCHAR(20),
+            @MaSanPham NVARCHAR(20);
+
+    DECLARE gio_cursor CURSOR LOCAL FAST_FORWARD FOR
+        SELECT
+            ct.SoLuong,
+            pb.GiaBanHienTai,
+            pb.TrangThaiKhaDung,
+            sp.TrangThaiKinhDoanh,
+            sp.MaSanPham
+        FROM dbo.CHI_TIET_GIO_HANG AS ct
+        JOIN dbo.PHIEN_BAN_SAN_PHAM AS pb ON pb.MaPhienBan = ct.MaPhienBan
+        JOIN dbo.SAN_PHAM AS sp ON sp.MaSanPham = pb.MaSanPham
+        WHERE ct.MaGioHang = @MaGioHang
+        ORDER BY ct.STTDong;
+
+    OPEN gio_cursor;
+    FETCH NEXT FROM gio_cursor INTO @SoLuong, @GiaBanHienTai, @TrangThaiKhaDung, @TrangThaiKinhDoanh, @MaSanPham;
+
     WHILE @@FETCH_STATUS = 0
     BEGIN
-        SET @TongTien += @Tien;
-        SET @SoDon += 1;
-        IF @ThangTruoc IS NULL
-            SET @Chuoi = 1;
-        ELSE IF @Thang <> @ThangTruoc
+        IF @TrangThaiKhaDung <> N'Đang bán' OR @TrangThaiKinhDoanh <> N'Đang kinh doanh'
         BEGIN
-            IF @Thang = @ThangTruoc + 1 SET @Chuoi += 1;
-            ELSE SET @Chuoi = 1;
+            CLOSE gio_cursor;
+            DEALLOCATE gio_cursor;
+            INSERT INTO @KetQua VALUES (57006, N'Giỏ hoặc báo giá đã thay đổi. Vui lòng tính lại.', NULL, 0, 0, 0, 0, 0);
+            RETURN;
         END;
-        IF @Chuoi > @ChuoiDaiNhat SET @ChuoiDaiNhat = @Chuoi;
-        SET @ThangTruoc = @Thang;
-        FETCH NEXT FROM don_cursor INTO @Thang, @Tien;
-    END;
-    CLOSE don_cursor;
-    DEALLOCATE don_cursor;
 
-    IF @SoDon = 0 RETURN N'Chưa có đơn';
-    -- Đơn Hoàn tất có tổng không dương là dữ liệu sai SC07, không phải khách Đồng.
-    IF @TongTien <= 0 RETURN N'LỖI: Tổng tiền đơn hoàn tất phải lớn hơn 0.';
-    IF @TongTien >= 3000000 AND @SoDon >= 10 SET @Hang = 3;
-    ELSE IF @TongTien >= 1000000 SET @Hang = 2;
-    ELSE SET @Hang = 1;
-    IF @ChuoiDaiNhat >= 3 AND @Hang < 3 SET @Hang += 1;
-    IF @Hang = 3 RETURN N'Vàng';
-    IF @Hang = 2 RETURN N'Bạc';
-    RETURN N'Đồng';
+        SET @SoDong += 1;
+        SET @TongTienHang += CONVERT(DECIMAL(38,0), @GiaBanHienTai) * @SoLuong;
+
+        IF @TongTienHang > 9007199254740991
+        BEGIN
+            CLOSE gio_cursor;
+            DEALLOCATE gio_cursor;
+            INSERT INTO @KetQua VALUES (57000, N'Tổng tiền vượt giới hạn.', NULL, 0, 0, 0, 0, 0);
+            RETURN;
+        END;
+
+        IF @MaGiamGia IS NOT NULL AND @HopLePhamVi = 1
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1
+                FROM dbo.AP_DUNG_MA_GIAM_GIA
+                WHERE MaDinhDanh = @MaGiamGia
+                  AND MaSanPham = @MaSanPham
+            )
+                SET @HopLePhamVi = 0;
+        END;
+
+        FETCH NEXT FROM gio_cursor INTO @SoLuong, @GiaBanHienTai, @TrangThaiKhaDung, @TrangThaiKinhDoanh, @MaSanPham;
+    END;
+
+    CLOSE gio_cursor;
+    DEALLOCATE gio_cursor;
+
+    IF @SoDong = 0
+    BEGIN
+        INSERT INTO @KetQua VALUES (57006, N'Giỏ hoặc báo giá đã thay đổi. Vui lòng tính lại.', NULL, 0, 0, 0, 0, 0);
+        RETURN;
+    END;
+
+    -- 4. Kiểm tra địa chỉ nhận hàng và khu vực giao (TP. Hồ Chí Minh).
+    DECLARE @TinhThanhPho NVARCHAR(100);
+    SELECT @TinhThanhPho = TinhThanhPho
+    FROM dbo.DIA_CHI_NHAN_HANG
+    WHERE MaDiaChi = @MaDiaChi
+      AND MaKhachHang = @MaKhachHang;
+
+    IF @TinhThanhPho IS NULL
+    BEGIN
+        INSERT INTO @KetQua VALUES (57005, N'Không tìm thấy dữ liệu.', NULL, 0, 0, 0, 0, 0);
+        RETURN;
+    END;
+
+    IF LOWER(LTRIM(RTRIM(@TinhThanhPho))) <> N'tp. hồ chí minh'
+    BEGIN
+        INSERT INTO @KetQua VALUES (57011, N'Demo chỉ giao tại TP. Hồ Chí Minh.', NULL, 0, 0, 0, 0, 0);
+        RETURN;
+    END;
+
+    -- 5. Kiểm tra điều kiện áp mã giảm giá (SC08–SC10) và tính số tiền giảm.
+    DECLARE @SoTienGiamGia DECIMAL(19,0) = 0;
+
+    IF @ChuoiMaSuDung IS NOT NULL
+    BEGIN
+        DECLARE @HienTai DATETIME2(0) = DATEADD(HOUR, 7, SYSUTCDATETIME());
+        DECLARE @LuotDaDung BIGINT = 0;
+
+        IF @MaGiamGia IS NOT NULL
+        BEGIN
+            SELECT @LuotDaDung = COUNT_BIG(*)
+            FROM dbo.DON_HANG
+            WHERE MaGiamGia = @MaGiamGia
+              AND TrangThaiHienTai <> N'Đã hủy';
+        END;
+
+        IF @MaGiamGia IS NULL
+           OR @TrangThaiMa <> N'Hoạt động'
+           OR @HienTai < @ThoiDiemBatDau
+           OR @HienTai >= @ThoiDiemKetThuc
+           OR @TongTienHang < @GiaTriDonToiThieu
+           OR @LuotDaDung >= @GioiHanLuotDung
+           OR @HopLePhamVi = 0
+        BEGIN
+            INSERT INTO @KetQua VALUES (57001, N'Mã giảm giá không hợp lệ hoặc đã hết lượt.', NULL, 0, 0, 0, 0, 0);
+            RETURN;
+        END;
+
+        IF @LoaiGiam = N'Số tiền'
+        BEGIN
+            IF @GiaTriGiam > @TongTienHang
+                SET @SoTienGiamGia = CONVERT(DECIMAL(19,0), @TongTienHang);
+            ELSE
+                SET @SoTienGiamGia = CONVERT(DECIMAL(19,0), @GiaTriGiam);
+        END
+        ELSE
+        BEGIN
+            DECLARE @TienPhanTram DECIMAL(38,0) =
+                CONVERT(DECIMAL(38,0), ROUND(CONVERT(DECIMAL(19,0), @TongTienHang) * @GiaTriGiam / 100, 0));
+            IF @TienPhanTram > @MucGiamToiDa
+                SET @SoTienGiamGia = @MucGiamToiDa;
+            ELSE
+                SET @SoTienGiamGia = CONVERT(DECIMAL(19,0), @TienPhanTram);
+
+            IF @SoTienGiamGia > @TongTienHang
+                SET @SoTienGiamGia = CONVERT(DECIMAL(19,0), @TongTienHang);
+        END;
+    END;
+
+    -- 6. Tính tiền món sau giảm, kiểm tra điều kiện ứng COD và tổng tiền phải trả.
+    DECLARE @PhiGiaoHang DECIMAL(19,0) = 15000,
+            @TienMonSauGiam DECIMAL(19,0) = CONVERT(DECIMAL(19,0), @TongTienHang) - @SoTienGiamGia;
+
+    IF @TienMonSauGiam = 0 AND @PhuongThucTT = N'COD'
+    BEGIN
+        INSERT INTO @KetQua VALUES (57012, N'Đơn không có tiền món cần ứng. Vui lòng chọn Trực tuyến.', NULL, 0, 0, 0, 0, 0);
+        RETURN;
+    END;
+
+    DECLARE @TongTienPhaiTra DECIMAL(38,0) = CONVERT(DECIMAL(38,0), @TienMonSauGiam) + @PhiGiaoHang;
+    IF @TongTienPhaiTra > 9007199254740991
+    BEGIN
+        INSERT INTO @KetQua VALUES (57000, N'Tổng tiền vượt giới hạn.', NULL, 0, 0, 0, 0, 0);
+        RETURN;
+    END;
+
+    INSERT INTO @KetQua
+    VALUES
+    (
+        0,
+        NULL,
+        @MaGiamGia,
+        CONVERT(DECIMAL(19,0), @TongTienHang),
+        @SoTienGiamGia,
+        @TienMonSauGiam,
+        @PhiGiaoHang,
+        CONVERT(DECIMAL(19,0), @TongTienPhaiTra)
+    );
+    RETURN;
 END;
 GO
--- END database/functions/fn1/fn_xephangkhachhang.sql
+
+-- END database/functions/fn1/fn_tinhtruocdonhang.sql
 
 GO
 -- BEGIN database/functions/fn2/fn_sotienconphaihoan.sql
@@ -1428,6 +1648,7 @@ BEGIN
     RETURN @DaThu - @DaHoan;
 END;
 GO
+
 -- END database/functions/fn2/fn_sotienconphaihoan.sql
 
 GO
@@ -1500,6 +1721,7 @@ BEGIN
     END CATCH;
 END;
 GO
+
 -- END database/procedures/crud/sp_themphienban.sql
 
 GO
@@ -1590,6 +1812,7 @@ BEGIN
     END CATCH;
 END;
 GO
+
 -- END database/procedures/crud/sp_suaphienban.sql
 
 GO
@@ -1645,6 +1868,7 @@ BEGIN
     END CATCH;
 END;
 GO
+
 -- END database/procedures/crud/sp_xoaphienban.sql
 
 GO
@@ -1729,6 +1953,7 @@ BEGIN
     OPTION (MAXRECURSION 0);
 END;
 GO
+
 -- END database/procedures/read/list/sp_danhsachphienban.sql
 
 GO
@@ -1807,6 +2032,7 @@ BEGIN
     OPTION (RECOMPILE);
 END;
 GO
+
 -- END database/procedures/read/aggregate/sp_thongkebanchay.sql
 
 GO
@@ -1832,6 +2058,7 @@ SET NOCOUNT ON;
 SET XACT_ABORT ON;
 SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 GO
+
 -- END database/schema/session_options.sql
 
 -- BEGIN database/tests/schema.test.sql
@@ -2037,6 +2264,7 @@ BEGIN
     SET @STT += 1;
 END;
 GO
+
 -- END database/tests/schema.test.sql
 
 -- BEGIN database/tests/seed_data.test.sql
@@ -2341,6 +2569,7 @@ IF EXISTS (
 
 PRINT N'PASS SEED01-13: dữ liệu mẫu, công thức tiền, lịch sử và ca nghiệp vụ.';
 GO
+
 -- END database/tests/seed_data.test.sql
 
 -- BEGIN database/tests/trg_ctdh_tinhtien.test.sql
@@ -2446,6 +2675,7 @@ BEGIN CATCH
     THROW;
 END CATCH;
 GO
+
 -- END database/tests/trg_ctdh_tinhtien.test.sql
 
 -- BEGIN database/tests/trg_dh_tinhphaitra.test.sql
@@ -2521,6 +2751,7 @@ IF EXISTS (SELECT 1 FROM dbo.DON_HANG WHERE MaDonHang IN (@DonA, @DonB))
 
 PRINT N'PASS DH01-05: sửa phí/giảm giá, CHECK khi xóa dòng cuối và rollback.';
 GO
+
 -- END database/tests/trg_dh_tinhphaitra.test.sql
 
 
@@ -2594,11 +2825,13 @@ BEGIN
     SET @k+=1;
 END;
 GO
+
 -- END database/tests/semantic_1a.test.sql
 
 
 PRINT N'PASS 1A: lược đồ, ràng buộc, dữ liệu mẫu, hai trigger tính tiền và kiểm tra SEM bổ sung.';
 GO
+
 -- END database/tests/run_1a_tests.sql
 
 GO
@@ -2785,6 +3018,7 @@ END CATCH;
 GO
 PRINT N'PASS CRUD 2A';
 GO
+
 -- END database/tests/crud_2a.test.sql
 
 GO
@@ -2953,6 +3187,7 @@ IF EXISTS (SELECT 1 FROM dbo.DON_HANG WHERE MaDonHang = N'DH-T2B')
 
 PRINT N'PASS TRG: trigger SC21 của 2B (14 ca, dữ liệu thử đã hoàn tác).';
 GO
+
 -- END database/tests/trg_ctdh_muakem.test.sql
 
 -- BEGIN database/tests/sp_thongkebanchay.test.sql
@@ -3114,16 +3349,16 @@ DROP TABLE #KyVong;
 DROP TABLE #KetQua;
 PRINT N'PASS TK: SP thống kê bán chạy của 2B (12 ca).';
 GO
+
 -- END database/tests/sp_thongkebanchay.test.sql
 
 PRINT N'PASS 2B: trigger SC21 và SP thống kê bán chạy.';
 GO
+
 -- END database/tests/run_2b_tests.sql
 
 GO
--- BEGIN database/tests/fn_xephangkhachhang.test.sql
--- Chạy trên database thử đã nạp schema, trigger và seed 1A, sau khi cài hàm 2C.
--- Fixture chỉ phục vụ đọc/xếp hạng; không mô phỏng quy trình thanh toán/lịch sử đầy đủ.
+-- BEGIN database/tests/fn_tinhtruocdonhang.test.sql
 SET NOCOUNT ON;
 SET ANSI_NULLS ON;
 SET ANSI_PADDING ON;
@@ -3133,109 +3368,266 @@ SET CONCAT_NULL_YIELDS_NULL ON;
 SET QUOTED_IDENTIFIER ON;
 SET NUMERIC_ROUNDABORT OFF;
 SET XACT_ABORT ON;
-IF @@TRANCOUNT <> 0 THROW 54001, N'Chạy test 2C ngoài transaction đang mở.', 1;
-IF OBJECT_ID(N'dbo.fn_XepHangKhachHang', N'FN') IS NULL
-    THROW 54002, N'Chưa cài hàm xếp hạng.', 1;
+
+IF @@TRANCOUNT <> 0
+    THROW 54001, N'Chạy test 2C ngoài transaction đang mở.', 1;
+IF OBJECT_ID(N'dbo.fn_TinhTruocDonHang', N'TF') IS NULL
+    THROW 54002, N'Chưa cài hàm dbo.fn_TinhTruocDonHang.', 1;
 GO
+
 BEGIN TRY
     BEGIN TRANSACTION;
+
     IF EXISTS (SELECT 1 FROM dbo.NGUOI_DUNG WHERE MaNguoiDung LIKE N'QA2C%')
-        THROW 54003, N'Tiền tố QA2C đã được sử dụng; test không ghi đè dữ liệu.', 1;
-    IF NOT EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM WHERE MaPhienBan=N'PB001')
-       OR NOT EXISTS (SELECT 1 FROM dbo.DON_VI_GIAO_HANG WHERE MaDonVi=N'DV001')
-        THROW 54004, N'Test cần seed 1A với PB001 và DV001.', 1;
+       OR EXISTS (SELECT 1 FROM dbo.GIO_HANG WHERE MaGioHang LIKE N'QA2C%')
+       OR EXISTS (SELECT 1 FROM dbo.MA_GIAM_GIA WHERE MaDinhDanh LIKE N'QA2C%')
+        THROW 54003, N'Tiền tố QA2C đã tồn tại; test không ghi đè dữ liệu.', 1;
 
-    DECLARE @Nam INT = YEAR(GETDATE()) - 1;
-    DECLARE @Ca TABLE (ID INT PRIMARY KEY, MoTa NVARCHAR(150), SoDon INT,
-        TongTien INT, MauThang INT, KetQua NVARCHAR(200));
-    -- MauThang: 0 cùng tháng; 1 tháng 1,2,3; 2 tháng 1,3,5;
-    -- 3 tháng 1,1,2,3; 4 tháng 1,2,4; 5 sáu tháng; 6 tháng 10,11,12.
-    INSERT @Ca VALUES
-      (1,N'Không có đơn',0,0,0,N'Chưa có đơn'),
-      (2,N'Dưới ngưỡng Bạc',1,999999,0,N'Đồng'),
-      (3,N'Đúng ngưỡng Bạc',1,1000000,0,N'Bạc'),
-      (4,N'Đủ tiền Vàng nhưng chỉ 9 đơn',9,3000000,0,N'Bạc'),
-      (5,N'Đúng cả hai ngưỡng Vàng',10,3000000,0,N'Vàng'),
-      (6,N'10 đơn thiếu 1 đồng để đạt Vàng',10,2999999,0,N'Bạc'),
-      (7,N'Đồng nâng Bạc sau 3 tháng',3,30000,1,N'Bạc'),
-      (8,N'Bạc nâng Vàng sau 3 tháng',3,1000000,1,N'Vàng'),
-      (9,N'Tháng bị ngắt',3,30000,2,N'Đồng'),
-      (10,N'Tháng trùng không phá chuỗi',4,40000,3,N'Bạc'),
-      (11,N'Chỉ 2 tháng liên tiếp',3,30000,4,N'Đồng'),
-      (12,N'6 tháng chỉ nâng một hạng',6,60000,5,N'Bạc'),
-      (13,N'Vàng vẫn là Vàng',10,3000000,1,N'Vàng'),
-      (14,N'Chuỗi cuối năm',3,30000,6,N'Bạc'),
-      (15,N'Nhiều đơn cùng tháng không nâng hạng',10,100000,0,N'Đồng');
-    INSERT dbo.NGUOI_DUNG(MaNguoiDung,Ho,TenGoi,SoDienThoai)
-    SELECT CONCAT(N'QA2C',ID),N'Test',MoTa,N'0900000000' FROM @Ca;
-    INSERT dbo.KHACH_HANG(MaNguoiDung,NgayBatDau)
-    SELECT CONCAT(N'QA2C',ID),
-           CASE WHEN ID = 1 THEN DATEFROMPARTS(@Nam - 1, 1, 1) ELSE DATEFROMPARTS(@Nam, 1, 1) END
-    FROM @Ca;
-    DECLARE @Don TABLE (Ma NVARCHAR(20) PRIMARY KEY, Khach NVARCHAR(20), Ngay DATE, Tien INT);
-    INSERT @Don
-    SELECT CONCAT(N'QA2C',c.ID,N'_',n.i), CONCAT(N'QA2C',c.ID),
-       DATEFROMPARTS(@Nam, CASE c.MauThang
-          WHEN 1 THEN ((n.i-1)%3)+1 WHEN 2 THEN n.i*2-1
-          WHEN 3 THEN CASE WHEN n.i<=2 THEN 1 ELSE n.i-1 END
-          WHEN 4 THEN CASE WHEN n.i=3 THEN 4 ELSE n.i END
-          WHEN 5 THEN n.i WHEN 6 THEN n.i+9 ELSE 1 END, 15),
-       c.TongTien/NULLIF(c.SoDon,0) + CASE WHEN n.i=1 THEN c.TongTien%NULLIF(c.SoDon,0) ELSE 0 END
-    FROM @Ca c CROSS JOIN (VALUES(1),(2),(3),(4),(5),(6),(7),(8),(9),(10)) n(i)
-    WHERE n.i<=c.SoDon;
-    -- Khách số 1 chỉ có đơn ngoài năm, đơn hủy và đơn đang xử lý: vẫn chưa có đơn hợp lệ.
-    INSERT @Don VALUES
-      (N'QA2Cout1',N'QA2C1',DATEFROMPARTS(@Nam-1,12,31),1000000),
-      (N'QA2Cout2',N'QA2C1',DATEFROMPARTS(@Nam+1,1,1),1000000),
-      (N'QA2Ccancel',N'QA2C1',DATEFROMPARTS(@Nam,6,1),1000000),
-      (N'QA2Cpending',N'QA2C1',DATEFROMPARTS(@Nam,7,1),1000000);
-    INSERT dbo.GIO_HANG(MaGioHang,ThoiDiemTao,ThoiDiemCapNhat,TrangThai,MaKhachHang)
-    SELECT Ma,Ngay,Ngay,N'Đã chuyển thành đơn',Khach FROM @Don;
-    INSERT dbo.DON_HANG(MaDonHang,ThoiDiemDat,TrangThaiHienTai,PhuongThucTT,
-       TenNguoiNhan,SDTNguoiNhan,SoNhaViTriNhan,DuongNhan,PhuongXaNhan,TinhThanhPhoNhan,
-       MaKhachHang,MaGioHang,MaDonVi)
-    SELECT Ma,Ngay,N'Chờ xác nhận',N'COD',N'Test',N'0900000000',N'1',N'Test',N'Test',N'Test',
-       Khach,Ma,N'DV001' FROM @Don;
-    INSERT dbo.CHI_TIET_DON_HANG(MaDonHang,STTDong,SoLuong,DonGiaLucDat,MaPhienBan)
-    SELECT Ma,1,1,Tien,N'PB001' FROM @Don;
-    UPDATE d SET TrangThaiHienTai=CASE d.MaDonHang WHEN N'QA2Ccancel' THEN N'Đã hủy'
-       WHEN N'QA2Cpending' THEN N'Chờ xác nhận' ELSE N'Hoàn tất' END,
-       LyDoHuy=CASE WHEN d.MaDonHang=N'QA2Ccancel' THEN N'Test loại trừ đơn hủy' END
-    FROM dbo.DON_HANG d JOIN @Don f ON f.Ma=d.MaDonHang;
-    IF EXISTS (SELECT 1 FROM @Don f JOIN dbo.DON_HANG d ON d.MaDonHang=f.Ma
-               WHERE d.TongTienPhaiTra<>f.Tien)
-        THROW 54005,N'Fixture tính tiền không khớp; kiểm tra trigger 1A.',1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM WHERE MaPhienBan = N'PB001')
+       OR NOT EXISTS (SELECT 1 FROM dbo.PHIEN_BAN_SAN_PHAM WHERE MaPhienBan = N'PB014')
+        THROW 54004, N'Test cần seed 1A có sẵn PB001 và PB014.', 1;
 
-    DECLARE @KQ TABLE (Ca NVARCHAR(150), MongDoi NVARCHAR(200), ThucTe NVARCHAR(200));
-    INSERT @KQ SELECT MoTa,KetQua,dbo.fn_XepHangKhachHang(CONCAT(N'QA2C',ID),@Nam) FROM @Ca;
-    INSERT @KQ VALUES (N'Bỏ khoảng trắng đầu/cuối',N'Đồng',dbo.fn_XepHangKhachHang(N' QA2C2 ',@Nam));
-    SELECT * FROM @KQ;
-    IF EXISTS (SELECT 1 FROM @KQ WHERE ThucTe IS NULL OR ThucTe<>MongDoi)
-        THROW 54006,N'Sai kết quả xếp hạng hoặc nâng hạng.',1;
+    DECLARE @Now DATETIME2(0) = DATEADD(HOUR, 7, SYSUTCDATETIME());
 
-    DECLARE @Loi TABLE (Ca NVARCHAR(80), ThucTe NVARCHAR(200));
-    INSERT @Loi VALUES
-      (N'Mã NULL',dbo.fn_XepHangKhachHang(NULL,@Nam)),
-      (N'Mã trống',dbo.fn_XepHangKhachHang(N'   ',@Nam)),
-      (N'Mã quá dài',dbo.fn_XepHangKhachHang(REPLICATE(N'X',21),@Nam)),
-      (N'Khách không tồn tại',dbo.fn_XepHangKhachHang(N'QA2Cmissing',@Nam)),
-      (N'Năm NULL',dbo.fn_XepHangKhachHang(N'QA2C2',NULL)),
-      (N'Trước năm bắt đầu',dbo.fn_XepHangKhachHang(N'QA2C2',@Nam-1)),
-      (N'Năm tương lai',dbo.fn_XepHangKhachHang(N'QA2C2',YEAR(GETDATE())+1));
-    SELECT * FROM @Loi;
-    IF EXISTS (SELECT 1 FROM @Loi WHERE ThucTe IS NULL OR ThucTe NOT LIKE N'LỖI:%')
-        THROW 54007,N'Tham số sai phải trả chuỗi LỖI:.',1;
+    -- Lấy sản phẩm và giá hiện tại của PB001 (đồ uống) và PB014 (topping) từ seed.
+    DECLARE @SP1 NVARCHAR(20), @Gia1 DECIMAL(19,0),
+            @SP2 NVARCHAR(20), @Gia2 DECIMAL(19,0);
+    SELECT @SP1 = MaSanPham, @Gia1 = GiaBanHienTai FROM dbo.PHIEN_BAN_SAN_PHAM WHERE MaPhienBan = N'PB001';
+    SELECT @SP2 = MaSanPham, @Gia2 = GiaBanHienTai FROM dbo.PHIEN_BAN_SAN_PHAM WHERE MaPhienBan = N'PB014';
+
+    -- Tạo một phiên bản tạm hết để kiểm tra ca giỏ có món không thể đặt.
+    INSERT INTO dbo.PHIEN_BAN_SAN_PHAM (MaPhienBan, TenPhienBan, GiaBanHienTai, TrangThaiKhaDung, DungTichMl, KhoiLuongG, MaSanPham)
+    VALUES (N'QA2C_PB_HET', N'QA2C Tạm hết', 30000, N'Tạm hết', 350, NULL, @SP1);
+
+    -- Tạo khách hàng và địa chỉ test.
+    INSERT INTO dbo.NGUOI_DUNG (MaNguoiDung, Ho, TenGoi, SoDienThoai)
+    VALUES
+        (N'QA2C_KH1', N'Test', N'Khách 1', N'0900000201'),
+        (N'QA2C_KH2', N'Test', N'Khách 2', N'0900000202'),
+        (N'QA2C_KH3', N'Test', N'Khách 3', N'0900000203');
+
+    INSERT INTO dbo.KHACH_HANG (MaNguoiDung, NgayBatDau)
+    VALUES
+        (N'QA2C_KH1', '2026-01-01'),
+        (N'QA2C_KH2', '2026-01-01'),
+        (N'QA2C_KH3', '2026-01-01');
+
+    INSERT INTO dbo.DIA_CHI_NHAN_HANG (
+        MaDiaChi, TenNguoiNhan, SDTNhanHang, NhanDiaChi,
+        SoNhaViTri, Duong, PhuongXa, TinhThanhPho, MaKhachHang
+    )
+    VALUES
+        (N'QA2C_DC_HCM', N'Khách 1', N'0900000201', N'Nhà', N'1', N'Lê Lợi', N'Bến Nghé', N'  tp. Hồ Chí Minh ', N'QA2C_KH1'),
+        (N'QA2C_DC_HN',  N'Khách 1', N'0900000201', N'Tỉnh', N'2', N'Hoàng Diệu', N'Ba Đình', N'Hà Nội', N'QA2C_KH1'),
+        (N'QA2C_DC_KH2', N'Khách 2', N'0900000202', N'Nhà', N'3', N'Nguyễn Huệ', N'Bến Nghé', N'TP. Hồ Chí Minh', N'QA2C_KH2'),
+        (N'QA2C_DC_KH3', N'Khách 3', N'0900000203', N'Nhà', N'4', N'Đồng Khởi', N'Bến Nghé', N'TP. Hồ Chí Minh', N'QA2C_KH3');
+
+    -- Giỏ 1 (KH1): 2 x PB001 + 2 x PB014 (đang hoạt động, hợp lệ).
+    -- Giỏ 1 cũ (KH1): đã bỏ.
+    -- Giỏ 2 (KH2): giỏ trống đang hoạt động.
+    -- Giỏ 3 (KH3): có món tạm hết đang hoạt động.
+    INSERT INTO dbo.GIO_HANG (MaGioHang, ThoiDiemTao, ThoiDiemCapNhat, TrangThai, MaKhachHang)
+    VALUES
+        (N'QA2C_GH1',     @Now, @Now, N'Đang hoạt động', N'QA2C_KH1'),
+        (N'QA2C_GH1_OLD', @Now, @Now, N'Đã bỏ',          N'QA2C_KH1'),
+        (N'QA2C_GH2',     @Now, @Now, N'Đang hoạt động', N'QA2C_KH2'),
+        (N'QA2C_GH3',     @Now, @Now, N'Đang hoạt động', N'QA2C_KH3'),
+        (N'QA2C_GH_USED', @Now, @Now, N'Đã chuyển thành đơn', N'QA2C_KH2');
+
+    INSERT INTO dbo.CHI_TIET_GIO_HANG (MaGioHang, STTDong, SoLuong, MaPhienBan, STTDongMuaKem)
+    VALUES
+        (N'QA2C_GH1', 1, 2, N'PB001', NULL),
+        (N'QA2C_GH1', 2, 2, N'PB014', 1),
+        (N'QA2C_GH3', 1, 1, N'QA2C_PB_HET', NULL);
+
+    DECLARE @TongGH1 DECIMAL(19,0) = 2 * @Gia1 + 2 * @Gia2;
+
+    -- Tạo các mã giảm giá kiểm thử đầy đủ điều kiện SC08–SC10.
+    INSERT INTO dbo.MA_GIAM_GIA (
+        MaDinhDanh, ChuoiMaSuDung, TenChuongTrinh, ThoiDiemBatDau, ThoiDiemKetThuc,
+        TrangThai, LoaiGiam, GiaTriGiam, MucGiamToiDa, GiaTriDonToiThieu, GioiHanLuotDung
+    )
+    VALUES
+        (N'QA2C_MG_PCT',   N'QA2C_PCT10',   N'Giảm 10% tối đa 50k', DATEADD(DAY, -1, @Now), DATEADD(DAY, 1, @Now), N'Hoạt động',       N'Phần trăm', 10.00, 50000, 0, 5),
+        (N'QA2C_MG_CAP',   N'QA2C_CAP5K',   N'Giảm 50% tối đa 5k',  DATEADD(DAY, -1, @Now), DATEADD(DAY, 1, @Now), N'Hoạt động',       N'Phần trăm', 50.00,  5000, 0, 5),
+        (N'QA2C_MG_AMT',   N'QA2C_AMT12K',  N'Giảm 12k',            DATEADD(DAY, -1, @Now), DATEADD(DAY, 1, @Now), N'Hoạt động',       N'Số tiền',   12000,  NULL, 0, 5),
+        (N'QA2C_MG_FULL',  N'QA2C_FULL',    N'Giảm 100% tiền món',  DATEADD(DAY, -1, @Now), DATEADD(DAY, 1, @Now), N'Hoạt động',       N'Số tiền',   @TongGH1 + 50000, NULL, 0, 5),
+        (N'QA2C_MG_OFF',   N'QA2C_OFF',     N'Ngừng hoạt động',     DATEADD(DAY, -1, @Now), DATEADD(DAY, 1, @Now), N'Ngừng hoạt động', N'Số tiền',   10000,  NULL, 0, 5),
+        (N'QA2C_MG_EXP',   N'QA2C_EXP',     N'Hết hạn',             DATEADD(DAY, -5, @Now), DATEADD(DAY, -1, @Now),N'Hoạt động',       N'Số tiền',   10000,  NULL, 0, 5),
+        (N'QA2C_MG_MIN',   N'QA2C_MIN',     N'Đơn tối thiểu cao',   DATEADD(DAY, -1, @Now), DATEADD(DAY, 1, @Now), N'Hoạt động',       N'Số tiền',   10000,  NULL, @TongGH1 + 1, 5),
+        (N'QA2C_MG_SCOPE', N'QA2C_SCOPE',   N'Thiếu SP topping',    DATEADD(DAY, -1, @Now), DATEADD(DAY, 1, @Now), N'Hoạt động',       N'Số tiền',   10000,  NULL, 0, 5),
+        (N'QA2C_MG_LIMIT', N'QA2C_LIMIT',   N'Hết lượt dùng',       DATEADD(DAY, -1, @Now), DATEADD(DAY, 1, @Now), N'Hoạt động',       N'Số tiền',   10000,  NULL, 0, 1);
+
+    -- Gán phạm vi sản phẩm cho các mã.
+    INSERT INTO dbo.AP_DUNG_MA_GIAM_GIA (MaDinhDanh, MaSanPham)
+    VALUES
+        (N'QA2C_MG_PCT',   @SP1), (N'QA2C_MG_PCT',   @SP2),
+        (N'QA2C_MG_CAP',   @SP1), (N'QA2C_MG_CAP',   @SP2),
+        (N'QA2C_MG_AMT',   @SP1), (N'QA2C_MG_AMT',   @SP2),
+        (N'QA2C_MG_FULL',  @SP1), (N'QA2C_MG_FULL',  @SP2),
+        (N'QA2C_MG_OFF',   @SP1), (N'QA2C_MG_OFF',   @SP2),
+        (N'QA2C_MG_EXP',   @SP1), (N'QA2C_MG_EXP',   @SP2),
+        (N'QA2C_MG_MIN',   @SP1), (N'QA2C_MG_MIN',   @SP2),
+        (N'QA2C_MG_SCOPE', @SP1), -- cố tình thiếu @SP2
+        (N'QA2C_MG_LIMIT', @SP1), (N'QA2C_MG_LIMIT', @SP2);
+
+    -- Dùng hết 1 lượt của QA2C_MG_LIMIT bằng một đơn hợp lệ chưa hủy.
+    INSERT INTO dbo.DON_HANG (
+        MaDonHang, ThoiDiemDat, TrangThaiHienTai, PhuongThucTT, PhiGiaoHang,
+        TenNguoiNhan, SDTNguoiNhan, SoNhaViTriNhan, DuongNhan, PhuongXaNhan, TinhThanhPhoNhan,
+        MaKhachHang, MaGioHang, MaGiamGia
+    )
+    VALUES (
+        N'QA2C_DH_USED', @Now, N'Chờ xác nhận', N'COD', 15000,
+        N'Khách 2', N'0900000202', N'3', N'Nguyễn Huệ', N'Bến Nghé', N'TP. Hồ Chí Minh',
+        N'QA2C_KH2', N'QA2C_GH_USED', N'QA2C_MG_LIMIT'
+    );
+    INSERT INTO dbo.CHI_TIET_DON_HANG (MaDonHang, STTDong, SoLuong, DonGiaLucDat, MaPhienBan)
+    VALUES (N'QA2C_DH_USED', 1, 1, @Gia1, N'PB001');
+    UPDATE dbo.DON_HANG SET SoTienGiamGia = 10000 WHERE MaDonHang = N'QA2C_DH_USED';
+
+    DECLARE @GiamPct10 DECIMAL(19,0) = CONVERT(DECIMAL(19,0), ROUND(CONVERT(DECIMAL(19,0), @TongGH1) * 10.00 / 100, 0));
+
+    DECLARE @KQ TABLE (
+        Ca INT PRIMARY KEY,
+        MoTa NVARCHAR(160),
+        MongDoiMaLoi INT,
+        ThucTeMaLoi INT,
+        MongDoiGiam DECIMAL(19,0),
+        ThucTeGiam DECIMAL(19,0),
+        MongDoiPhaiTra DECIMAL(19,0),
+        ThucTePhaiTra DECIMAL(19,0)
+    );
+
+    -- Nhóm 1: Kiểm tra tham số đầu vào (57000 / 57005).
+    INSERT INTO @KQ
+    SELECT 1, N'Ca 1a: MaKhachHang NULL', 57000, MaLoi, 0, SoTienGiamGia, 0, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(NULL, N'QA2C_GH1', N'QA2C_DC_HCM', N'COD', NULL)
+    UNION ALL
+    SELECT 2, N'Ca 1b: MaGioHang quá 20 ký tự', 57000, MaLoi, 0, SoTienGiamGia, 0, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', REPLICATE(N'G', 21), N'QA2C_DC_HCM', N'COD', NULL)
+    UNION ALL
+    SELECT 3, N'Ca 1c: PhuongThucTT không hợp lệ', 57000, MaLoi, 0, SoTienGiamGia, 0, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', N'QA2C_GH1', N'QA2C_DC_HCM', N'Tiền mặt', NULL)
+    UNION ALL
+    SELECT 4, N'Ca 1d: ChuoiMaSuDung quá 32 ký tự', 57000, MaLoi, 0, SoTienGiamGia, 0, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', N'QA2C_GH1', N'QA2C_DC_HCM', N'COD', REPLICATE(N'M', 33))
+    UNION ALL
+    SELECT 5, N'Ca 1e: Khách hàng không tồn tại', 57005, MaLoi, 0, SoTienGiamGia, 0, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_NO_USER', N'QA2C_GH1', N'QA2C_DC_HCM', N'COD', NULL)
+
+    -- Nhóm 2: Kiểm tra giỏ hàng (57006).
+    UNION ALL
+    SELECT 6, N'Ca 2a: Giỏ không phải giỏ đang hoạt động', 57006, MaLoi, 0, SoTienGiamGia, 0, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', N'QA2C_GH1_OLD', N'QA2C_DC_HCM', N'COD', NULL)
+    UNION ALL
+    SELECT 7, N'Ca 2b: Giỏ hàng trống', 57006, MaLoi, 0, SoTienGiamGia, 0, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH2', N'QA2C_GH2', N'QA2C_DC_KH2', N'COD', NULL)
+    UNION ALL
+    SELECT 8, N'Ca 2c: Giỏ có phiên bản Tạm hết', 57006, MaLoi, 0, SoTienGiamGia, 0, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH3', N'QA2C_GH3', N'QA2C_DC_KH3', N'COD', NULL)
+
+    -- Nhóm 3: Kiểm tra địa chỉ (57005 / 57011).
+    UNION ALL
+    SELECT 9, N'Ca 3a: Địa chỉ không thuộc khách hàng', 57005, MaLoi, 0, SoTienGiamGia, 0, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', N'QA2C_GH1', N'QA2C_DC_KH2', N'COD', NULL)
+    UNION ALL
+    SELECT 10, N'Ca 3b: Địa chỉ ngoài TP. Hồ Chí Minh', 57011, MaLoi, 0, SoTienGiamGia, 0, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', N'QA2C_GH1', N'QA2C_DC_HN', N'COD', NULL)
+
+    -- Nhóm 4: Tính tiền hợp lệ (không mã, giảm số tiền, giảm phần trăm, chạm trần, cắt khoảng trắng).
+    UNION ALL
+    SELECT 11, N'Ca 4a: Không áp mã giảm giá (có khoảng trắng đầu/cuối)', 0, MaLoi, 0, SoTienGiamGia, @TongGH1 + 15000, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'  QA2C_KH1  ', N' QA2C_GH1 ', N' QA2C_DC_HCM ', N' COD ', N'   ')
+    UNION ALL
+    SELECT 12, N'Ca 4b: Áp mã giảm 12.000đ (Số tiền)', 0, MaLoi, 12000, SoTienGiamGia, @TongGH1 - 12000 + 15000, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', N'QA2C_GH1', N'QA2C_DC_HCM', N'COD', N'QA2C_AMT12K')
+    UNION ALL
+    SELECT 13, N'Ca 4c: Áp mã giảm 10% chưa chạm trần', 0, MaLoi, @GiamPct10, SoTienGiamGia, @TongGH1 - @GiamPct10 + 15000, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', N'QA2C_GH1', N'QA2C_DC_HCM', N'COD', N'QA2C_PCT10')
+    UNION ALL
+    SELECT 14, N'Ca 4d: Áp mã giảm 50% chạm trần MucGiamToiDa 5.000đ', 0, MaLoi, 5000, SoTienGiamGia, @TongGH1 - 5000 + 15000, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', N'QA2C_GH1', N'QA2C_DC_HCM', N'COD', N'QA2C_CAP5K')
+    UNION ALL
+    SELECT 15, N'Ca 4e: Giảm hết tiền món + Trực tuyến vẫn hợp lệ (chỉ còn phí ship 15k)', 0, MaLoi, @TongGH1, SoTienGiamGia, 15000, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', N'QA2C_GH1', N'QA2C_DC_HCM', N'Trực tuyến', N'QA2C_FULL')
+
+    -- Nhóm 5: Từ chối COD khi tiền món sau giảm = 0 (57012).
+    UNION ALL
+    SELECT 16, N'Ca 5: Giảm hết tiền món + COD bị từ chối (57012)', 57012, MaLoi, 0, SoTienGiamGia, 0, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', N'QA2C_GH1', N'QA2C_DC_HCM', N'COD', N'QA2C_FULL')
+
+    -- Nhóm 6: Từ chối mã giảm giá không hợp lệ (57001).
+    UNION ALL
+    SELECT 17, N'Ca 6a: Mã giảm giá không tồn tại', 57001, MaLoi, 0, SoTienGiamGia, 0, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', N'QA2C_GH1', N'QA2C_DC_HCM', N'COD', N'QA2C_KHONG_CO')
+    UNION ALL
+    SELECT 18, N'Ca 6b: Mã giảm giá ngừng hoạt động', 57001, MaLoi, 0, SoTienGiamGia, 0, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', N'QA2C_GH1', N'QA2C_DC_HCM', N'COD', N'QA2C_OFF')
+    UNION ALL
+    SELECT 19, N'Ca 6c: Mã giảm giá hết hạn', 57001, MaLoi, 0, SoTienGiamGia, 0, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', N'QA2C_GH1', N'QA2C_DC_HCM', N'COD', N'QA2C_EXP')
+    UNION ALL
+    SELECT 20, N'Ca 6d: Chưa đạt giá trị đơn tối thiểu', 57001, MaLoi, 0, SoTienGiamGia, 0, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', N'QA2C_GH1', N'QA2C_DC_HCM', N'COD', N'QA2C_MIN')
+    UNION ALL
+    SELECT 21, N'Ca 6e: Giỏ có sản phẩm ngoài phạm vi áp mã', 57001, MaLoi, 0, SoTienGiamGia, 0, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', N'QA2C_GH1', N'QA2C_DC_HCM', N'COD', N'QA2C_SCOPE')
+    UNION ALL
+    SELECT 22, N'Ca 6f: Mã giảm giá đã hết lượt sử dụng', 57001, MaLoi, 0, SoTienGiamGia, 0, TongTienPhaiTra
+    FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', N'QA2C_GH1', N'QA2C_DC_HCM', N'COD', N'QA2C_LIMIT');
+
+    SELECT
+        Ca,
+        MoTa,
+        MongDoiMaLoi,
+        ThucTeMaLoi,
+        MongDoiGiam,
+        ThucTeGiam,
+        MongDoiPhaiTra,
+        ThucTePhaiTra,
+        CASE
+            WHEN ThucTeMaLoi = MongDoiMaLoi
+             AND ThucTeGiam = MongDoiGiam
+             AND ThucTePhaiTra = MongDoiPhaiTra
+            THEN N'PASS'
+            ELSE N'FAIL'
+        END AS KetQua
+    FROM @KQ
+    ORDER BY Ca;
+
+    IF EXISTS (
+        SELECT 1
+        FROM @KQ
+        WHERE ThucTeMaLoi <> MongDoiMaLoi
+           OR ThucTeGiam <> MongDoiGiam
+           OR ThucTePhaiTra <> MongDoiPhaiTra
+    )
+        THROW 54005, N'FAIL 2C: Có ca kiểm thử fn_TinhTruocDonHang không khớp kết quả mong đợi.', 1;
+
+    -- Kiểm tra thêm MaGiamGia trả về đúng MaDinhDanh khi áp mã hợp lệ.
+    IF NOT EXISTS (
+        SELECT 1
+        FROM dbo.fn_TinhTruocDonHang(N'QA2C_KH1', N'QA2C_GH1', N'QA2C_DC_HCM', N'COD', N'QA2C_AMT12K')
+        WHERE MaLoi = 0 AND MaGiamGia = N'QA2C_MG_AMT' AND TienMonSauGiam = @TongGH1 - 12000 AND PhiGiaoHang = 15000
+    )
+        THROW 54006, N'FAIL 2C: MaGiamGia hoặc TienMonSauGiam không đúng khi áp mã hợp lệ.', 1;
+
     ROLLBACK TRANSACTION;
+
     IF EXISTS (SELECT 1 FROM dbo.NGUOI_DUNG WHERE MaNguoiDung LIKE N'QA2C%')
-        THROW 54008,N'Fixture chưa được rollback.',1;
-    PRINT N'PASS 2C: 16 ca kết quả, 7 ca tham số lỗi; fixture đã rollback.';
+        THROW 54007, N'FAIL 2C: Dữ liệu test chưa được hoàn tác sau ROLLBACK.', 1;
+
+    PRINT N'PASS 2C: Đạt toàn bộ 22 ca kiểm thử cho dbo.fn_TinhTruocDonHang; đã ROLLBACK sạch dữ liệu.';
 END TRY
 BEGIN CATCH
-    IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
+    IF XACT_STATE() <> 0
+        ROLLBACK TRANSACTION;
     THROW;
 END CATCH;
 GO
--- END database/tests/fn_xephangkhachhang.test.sql
+
+-- END database/tests/fn_tinhtruocdonhang.test.sql
 
 GO
 -- Tên file dưới đây là giao diện bàn giao đề xuất cho 3A và 3B.
@@ -3321,6 +3713,7 @@ END;
 DROP TABLE #DanhSach3A;
 PRINT N'PASS 3A: SP danh sách phiên bản (DS01–DS09).';
 GO
+
 -- END database/tests/sp_danhsachphienban.test.sql
 
 GO
@@ -3478,11 +3871,13 @@ BEGIN CATCH
     THROW;
 END CATCH;
 GO
+
 -- END database/tests/fn_sotienconphaihoan.test.sql
 
 GO
 PRINT N'PASS: toàn bộ các bộ test SQL được include đã hoàn thành.';
 GO
+
 -- END database/tests/run_all_tests.sql
 
 GO
@@ -3550,7 +3945,9 @@ END;
 GO
 COMMIT TRANSACTION;
 GO
+
 -- END database/schema/extend_storefront.sql
+
 
 -- END database/run_all.sql
 

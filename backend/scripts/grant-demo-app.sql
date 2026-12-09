@@ -39,5 +39,5 @@ GRANT EXECUTE ON dbo.sp_ThemPhienBan TO [btl2_ban_hang];
 GRANT EXECUTE ON dbo.sp_SuaPhienBan TO [btl2_ban_hang];
 GRANT EXECUTE ON dbo.sp_XoaPhienBan TO [btl2_ban_hang];
 GRANT EXECUTE ON dbo.sp_ThongKeBanChay TO [btl2_ban_hang];
-GRANT EXECUTE ON dbo.fn_XepHangKhachHang TO [btl2_ban_hang];
+GRANT SELECT ON dbo.fn_TinhTruocDonHang TO [btl2_ban_hang];
 GRANT EXECUTE ON dbo.fn_SoTienConPhaiHoan TO [btl2_ban_hang];

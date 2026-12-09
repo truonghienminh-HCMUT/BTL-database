@@ -4,7 +4,6 @@ const { guard } = require('./auth');
 const { fail, route, str, integer, oneOf, token, id, time, now, query, row, rows, transaction } = require('./common');
 
 const { emitOrderEvent } = require('./order-events');
-const { activeVoucher } = require('./vouchers');
 const router = express.Router();
 const quoteKey = token();
 const methods = ['COD', 'Trực tuyến'];
@@ -109,32 +108,34 @@ async function editCart(tx, req) {
     return safeCart(await cart(tx, u));
 }
 async function calculate(tx, u, input) {
-    const c = await cart(tx, u);
-    if (c.MaGioHang !== input.MaGioHang || !c.DanhSach.length || c.DanhSach.some(d => !d.CoTheDat)) fail(57006);
-    const address = await row(tx, 'SELECT * FROM dbo.DIA_CHI_NHAN_HANG WHERE MaDiaChi=@a AND MaKhachHang=@u', { a: input.MaDiaChi, u });
-    if (!address) fail(57005);
-    if (address.TinhThanhPho.trim().toLowerCase() !== 'tp. hồ chí minh') fail(57011);
-    const { TongTienHang } = c;
-    let SoTienGiamGia = 0, MaGiamGia = null;
     if (input.ChuoiMaSuDung) {
-        const discount = await row(tx, `SELECT m.MaDinhDanh,
-          CASE WHEN m.LoaiGiam=N'Số tiền' THEN IIF(m.GiaTriGiam>@total,@total,m.GiaTriGiam)
-            ELSE IIF(ROUND(CONVERT(decimal(19,0),@total)*m.GiaTriGiam/100,0)>m.MucGiamToiDa,
-              m.MucGiamToiDa,ROUND(CONVERT(decimal(19,0),@total)*m.GiaTriGiam/100,0)) END AS Amount
-          FROM dbo.MA_GIAM_GIA m WITH (UPDLOCK,HOLDLOCK) WHERE m.ChuoiMaSuDung=@code
-          AND ${activeVoucher} AND @total>=m.GiaTriDonToiThieu
-          AND NOT EXISTS (SELECT 1 FROM OPENJSON(@items) j WHERE NOT EXISTS
-              (SELECT 1 FROM dbo.AP_DUNG_MA_GIAM_GIA a WHERE a.MaDinhDanh=m.MaDinhDanh AND a.MaSanPham=j.value))`,
-        { code: input.ChuoiMaSuDung, total: TongTienHang, items: JSON.stringify(c.DanhSach.map(d => d.MaSanPham)) });
-        if (!discount) fail(57001);
-        SoTienGiamGia = discount.Amount;
-        MaGiamGia = discount.MaDinhDanh;
+        await row(tx, 'SELECT MaDinhDanh FROM dbo.MA_GIAM_GIA WITH (UPDLOCK,HOLDLOCK) WHERE ChuoiMaSuDung=@code',
+            { code: input.ChuoiMaSuDung });
     }
-    const PhiGiaoHang = 15000, TienMonSauGiam = TongTienHang - SoTienGiamGia;
-    if (!TienMonSauGiam && input.PhuongThucTT === 'COD') fail(57012);
-    const TongTienPhaiTra = TienMonSauGiam + PhiGiaoHang;
-    if (!Number.isSafeInteger(TongTienPhaiTra)) fail(57000);
-    return { address, MaGiamGia, items: c.DanhSach, money: { TongTienHang, SoTienGiamGia, TienMonSauGiam, PhiGiaoHang, TongTienPhaiTra } };
+    let calc;
+    try {
+        calc = await row(tx, `SELECT MaLoi, ThongBaoLoi, MaGiamGia, TongTienHang, SoTienGiamGia,
+                TienMonSauGiam, PhiGiaoHang, TongTienPhaiTra
+            FROM dbo.fn_TinhTruocDonHang(@u, @g, @a, @method, @code)`,
+            { u, g: input.MaGioHang, a: input.MaDiaChi, method: input.PhuongThucTT, code: input.ChuoiMaSuDung });
+    } catch (error) {
+        if (error.number === 208) fail(57010, 'Chức năng tính trước đơn hàng chưa sẵn sàng.');
+        throw error;
+    }
+    if (!calc) fail(57000);
+    if (calc.MaLoi !== 0) fail(calc.MaLoi);
+    const c = await cart(tx, u);
+    const address = await row(tx, 'SELECT * FROM dbo.DIA_CHI_NHAN_HANG WHERE MaDiaChi=@a AND MaKhachHang=@u', { a: input.MaDiaChi, u });
+    if (!address || c.MaGioHang !== input.MaGioHang) fail(57006);
+    const money = {
+        TongTienHang: Number(calc.TongTienHang),
+        SoTienGiamGia: Number(calc.SoTienGiamGia),
+        TienMonSauGiam: Number(calc.TienMonSauGiam),
+        PhiGiaoHang: Number(calc.PhiGiaoHang),
+        TongTienPhaiTra: Number(calc.TongTienPhaiTra)
+    };
+    if (!Number.isSafeInteger(money.TongTienPhaiTra)) fail(57000);
+    return { address, MaGiamGia: calc.MaGiamGia, items: c.DanhSach, money };
 }
 function signature(value) { return createHmac('sha256', quoteKey).update(value).digest('base64url'); }
 function fingerprint(quote) { return createHash('sha256').update(JSON.stringify(quote)).digest('base64url'); }

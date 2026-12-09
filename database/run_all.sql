@@ -1,4 +1,4 @@
-﻿-- Bản tích hợp. Chạy sau khi đủ toàn bộ các file của 2A, 2B, 2C, 3A và 3B.
+-- Bản tích hợp. Chạy sau khi đủ toàn bộ các file của 2A, 2B, 2C, 3A và 3B.
 -- SSMS: Query > SQLCMD Mode. Đặt ProjectRoot là đường dẫn tuyệt đối tới thư mục gói.
 :setvar ProjectRoot "."
 :setvar DatabaseName "CO2013_BTL2_Coffee_B2C"
@@ -18,7 +18,7 @@ GO
 :r "$(ProjectRoot)\database\seed\seed_data.sql"
 
 -- Hàm của 2C và 3B, procedure của 2A, 3A và 2B.
-:r "$(ProjectRoot)\database\functions\fn1\fn_xephangkhachhang.sql"
+:r "$(ProjectRoot)\database\functions\fn1\fn_tinhtruocdonhang.sql"
 GO
 :r "$(ProjectRoot)\database\functions\fn2\fn_sotienconphaihoan.sql"
 GO

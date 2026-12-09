@@ -1,4 +1,4 @@
-﻿:setvar ProjectRoot "."
+:setvar ProjectRoot "."
 :setvar DatabaseName "CO2013_BTL2_TichHop_2B"
 :on error exit
 :r "$(ProjectRoot)\database\schema\create_database.sql"
@@ -11,7 +11,7 @@
 GO
 :r "$(ProjectRoot)\database\schema\session_options.sql"
 :r "$(ProjectRoot)\database\seed\seed_data.sql"
-:r "$(ProjectRoot)\database\functions\fn1\fn_xephangkhachhang.sql"
+:r "$(ProjectRoot)\database\functions\fn1\fn_tinhtruocdonhang.sql"
 GO
 :r "$(ProjectRoot)\database\procedures\crud\sp_themphienban.sql"
 GO
@@ -27,7 +27,7 @@ GO
 PRINT N'PASS 2A: thêm, sửa, xóa phiên bản.';
 GO
 :r "$(ProjectRoot)\database\tests\run_2b_tests.sql"
-:r "$(ProjectRoot)\database\tests\fn_xephangkhachhang.test.sql"
+:r "$(ProjectRoot)\database\tests\fn_tinhtruocdonhang.test.sql"
 GO
 SELECT t.name AS BangDuLieu, SUM(p.rows) AS SoDong
 FROM sys.tables AS t JOIN sys.partitions AS p ON p.object_id = t.object_id AND p.index_id IN (0, 1)

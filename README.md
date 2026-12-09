@@ -178,7 +178,7 @@ Voucher hiện ngay dưới banner. Ai cũng có thể xem và sao chép mã. Kh
 |---|---|
 | 2A | `database/procedures/crud/sp_themphienban.sql`, `sp_suaphienban.sql`, `sp_xoaphienban.sql` |
 | 2B | `database/triggers/business/trg_ctdh_muakem.sql`, `database/procedures/read/aggregate/sp_thongkebanchay.sql` |
-| 2C | `database/functions/fn1/fn_xephangkhachhang.sql`, `database/tests/run_all_tests.sql` |
+| 2C | `database/functions/fn1/fn_tinhtruocdonhang.sql`, `database/tests/run_all_tests.sql` |
 | 3A | `database/procedures/read/list/sp_danhsachphienban.sql` |
 | 3B | `database/functions/fn2/fn_sotienconphaihoan.sql` |
 

@@ -29,42 +29,23 @@ SP và trigger báo lỗi qua `THROW`; hàm trả giá trị đặc biệt. Dả
 | `trg_CTDH_MuaKem` | 2B | Kiểm tra SC21 nhiều dòng, cả hai vai (kèm `vw_ViPhamMuaKem` và `trg_PB_MuaKem`) | Đã đọc & PASS test |
 | `sp_ThongKeBanChay` | 2B | Tổng hợp sản phẩm bán chạy (9 cột, CTE danh mục con) | Đã đọc & PASS test |
 | `sp_DanhSachPhienBan` | 3A | Danh sách phiên bản lọc/sắp xếp | Chưa có (đề xuất) |
-| `fn_XepHangKhachHang` | 2C | `NVARCHAR(200)`, hạng hoặc `LỖI:` | Đã triển khai & PASS test |
+| `fn_TinhTruocDonHang` | 2C | Multi-statement TVF trả `MaLoi`, `MaGiamGia` và các khoản tiền tính trước đơn | Đã triển khai & PASS test |
 | `fn_SoTienConPhaiHoan` | 3B | Tiền còn phải hoàn hoặc mã âm | Chưa có (đề xuất) |
 
 Tám trigger bổ sung trong `trg_1a_semantic.sql` (bao gồm `trg_CTGH_MuaKem` trên `CHI_TIET_GIO_HANG`) thuộc ràng buộc phần 1.1 của 1A, không làm tăng danh mục 10 đối tượng Phần 2 theo blueprint; runner vẫn chạy test 1A cho chúng.
 
-## Hàm xếp hạng khách hàng (2C)
+## Hàm tính trước đơn hàng (2C)
 
-`dbo.fn_XepHangKhachHang(@MaKhachHang NVARCHAR(MAX), @Nam INT) RETURNS NVARCHAR(200)`.
+`dbo.fn_TinhTruocDonHang(@MaKhachHang NVARCHAR(MAX), @MaGioHang NVARCHAR(MAX), @MaDiaChi NVARCHAR(MAX), @PhuongThucTT NVARCHAR(MAX), @ChuoiMaSuDung NVARCHAR(MAX) = NULL)` trả bảng 1 dòng gồm:
+`MaLoi INT`, `ThongBaoLoi NVARCHAR(200)`, `MaGiamGia NVARCHAR(20)`, `TongTienHang DECIMAL(19,0)`, `SoTienGiamGia DECIMAL(19,0)`, `TienMonSauGiam DECIMAL(19,0)`, `PhiGiaoHang DECIMAL(19,0)`, `TongTienPhaiTra DECIMAL(19,0)`.
 
-Cả hai tham số bắt buộc, không có mặc định. Mã được bỏ dấu cách đầu/cuối, không được NULL/rỗng hoặc dài quá 40 byte UTF-16. Phải tồn tại trong `KHACH_HANG`. Năm không NULL, từ `YEAR(NgayBatDau)` đến `YEAR(GETDATE())`; năm hiện tại theo đồng hồ SQL Server. Dữ liệu thời gian trong dự án dùng giờ Việt Nam, máy SQL Server cần đặt đồng hồ phù hợp.
-
-Hàm lấy đơn có `TrangThaiHienTai = N'Hoàn tất'`, `YEAR(ThoiDiemDat) = @Nam`, cùng khách. Đơn có trạng thái khác, kể cả đã thu tiền nhưng chưa hoàn tất, không được tính. Cộng tổng phải trả gồm phí giao, sau giảm giá. Không trừ hoàn tiền vì quy tắc SC16 chỉ hoàn đơn đã hủy. Đây là kết quả theo trạng thái hiện có khi gọi hàm, không phải ảnh chụp trạng thái ở cuối năm lịch sử.
-
-| Điều kiện trước nâng hạng | Kết quả |
-|---|---|
-| Không có đơn hợp lệ | `Chưa có đơn` |
-| Tổng >= 3.000.000 và số đơn >= 10 | `Vàng` |
-| Tổng >= 1.000.000, chưa đạt Vàng | `Bạc` |
-| Tổng > 0, chưa đạt Bạc | `Đồng` |
-
-Cursor duyệt theo `ThoiDiemDat, MaDonHang`. Nhiều đơn cùng tháng vẫn cộng tiền/đếm đơn nhưng chỉ tính một tháng cho chuỗi. Tháng bị ngắt bắt đầu chuỗi mới. Chuỗi dài nhất >= 3 nâng một hạng: `Đồng` → `Bạc`, `Bạc` → `Vàng`; `Vàng` giữ nguyên. Chuỗi không nối qua năm và chuỗi 6 tháng không nâng hai hạng.
-
-| Trường hợp lỗi, theo thứ tự kiểm tra | Giá trị trả |
-|---|---|
-| Mã NULL/rỗng/quá dài | `LỖI: Mã khách hàng phải có từ 1 đến 20 ký tự.` |
-| Không có khách | `LỖI: Khách hàng không tồn tại.` |
-| Năm sai | `LỖI: Năm phải từ năm khách bắt đầu sử dụng đến năm hiện tại.` |
-| Có đơn hoàn tất nhưng tổng <= 0 | `LỖI: Tổng tiền đơn hoàn tất phải lớn hơn 0.` |
-
-Nhánh cuối phát hiện dữ liệu trái SC07; dữ liệu hợp lệ không đi vào nhánh này. Lớp gọi kiểm tra tiền tố `LỖI:`, không phân tích thông báo thành mã số.
+- Kiểm tra đầy đủ tham số đầu vào (cắt khoảng trắng, không rỗng/vượt độ dài tối đa, `PhuongThucTT IN (N'COD', N'Trực tuyến')`, khách hàng tồn tại trong `KHACH_HANG`).
+- Dùng `CURSOR LOCAL FAST_FORWARD` duyệt `CHI_TIET_GIO_HANG` kết hợp `PHIEN_BAN_SAN_PHAM` và `SAN_PHAM` để kiểm tra từng dòng còn bán, cộng `TongTienHang` và kiểm tra phạm vi sản phẩm áp dụng mã giảm giá (`AP_DUNG_MA_GIAM_GIA`).
+- Kiểm tra địa chỉ thuộc khách hàng tại TP. Hồ Chí Minh (`57005`/`57011`), kiểm tra điều kiện mã giảm giá SC08–SC10 (`57001`), tính giảm theo số tiền/phần trăm có trần `MucGiamToiDa`, kiểm tra quy tắc COD khi tiền món sau giảm bằng 0 (`57012`) và tính `TongTienPhaiTra = TienMonSauGiam + 15000`.
 
 ```sql
-SELECT dbo.fn_XepHangKhachHang(N'ND004', 2026) AS HangKhachHang;
+SELECT * FROM dbo.fn_TinhTruocDonHang(N'ND001', N'GH001', N'DC001', N'COD', N'BAYCHAO10');
 ```
-
-`HangKhachHang` là alias của truy vấn gọi, không phải result set riêng của scalar function.
 
 ## Ba SP CRUD của 2A
 
@@ -165,7 +146,7 @@ Các tên tham số sau lấy từ blueprint; kiểu, mặc định, alias và m
 1. `database\tests\run_1a_tests.sql` (đúng một lần)
 2. `database\tests\crud_2a.test.sql`
 3. `database\tests\run_2b_tests.sql` (gồm `trg_ctdh_muakem.test.sql` và `sp_thongkebanchay.test.sql`)
-4. `database\tests\fn_xephangkhachhang.test.sql`
+4. `database\tests\fn_tinhtruocdonhang.test.sql`
 5. Hai file test đề xuất chờ 3A/3B: `database\tests\sp_danhsachphienban.test.sql` và `database\tests\fn_sotienconphaihoan.test.sql`
 
 Mỗi test phải `THROW` khi assertion sai, rollback dữ liệu thử cả khi lỗi và để `@@TRANCOUNT = 0` khi kết thúc. Runner dùng `:on error exit`. Chưa có file thì dừng, không thay bằng stub PASS.
